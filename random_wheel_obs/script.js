@@ -3674,6 +3674,63 @@ document.addEventListener('DOMContentLoaded', () => {
             table.appendChild(tbody);
             tableContainer.appendChild(table);
             container.appendChild(tableContainer);
+
+            this.fitTournament();
+            if (!this.tourFitBound) {
+                this.tourFitBound = true;
+                window.addEventListener('resize', () => this.fitTournament());
+                if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.fitTournament());
+            }
+        },
+
+        // Keep the whole match table inside the Browser Source: when one column is too tall, split it
+        // into 2-3 columns and/or shrink it. The size set in the control panel is the upper limit.
+        fitTournament() {
+            const container = document.getElementById('groups-container');
+            const rows = container ? Array.from(container.querySelectorAll('.tour-table tbody > tr')) : [];
+            if (!rows.length) return;
+
+            const n = Number((StateManager.load('wheelSettings') || {}).tourScale);
+            const wanted = (isFinite(n) && n >= 30 && n <= 250) ? n / 100 : 1;
+            const pad = getComputedStyle(document.body);
+            const availH = window.innerHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+            const availW = window.innerWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+
+            const headHtml = container.querySelector('.tour-table thead').outerHTML;
+            const layout = (cols) => {
+                const wrap = document.createElement('div');
+                wrap.className = 'tour-columns';
+                const perCol = Math.ceil(rows.length / cols);
+                for (let start = 0, c = 0; c < cols && start < rows.length; c++) {
+                    let end = c === cols - 1 ? rows.length : Math.min(rows.length, start + perCol);
+                    // Do not leave a session title alone at the bottom of a column
+                    if (end < rows.length && end - start > 1 && rows[end - 1].classList.contains('session-row')) end--;
+                    const box = document.createElement('div');
+                    box.className = 'tour-table-container';
+                    box.innerHTML = `<table class="tour-table">${headHtml}<tbody></tbody></table>`;
+                    const body = box.querySelector('tbody');
+                    rows.slice(start, end).forEach(r => body.appendChild(r));
+                    wrap.appendChild(box);
+                    start = end;
+                }
+                container.querySelectorAll(':scope > .tour-columns, :scope > .tour-table-container').forEach(el => el.remove());
+                container.appendChild(wrap);
+                container.classList.toggle('multi-col', cols > 1);
+                container.style.zoom = '';
+                container.style.setProperty('--tour-cols', cols);
+                // One column is fluid in width, so only its height has to fit
+                const byWidth = cols > 1 ? availW / container.offsetWidth : Infinity;
+                return Math.min(wanted, availH / container.offsetHeight, byWidth);
+            };
+
+            let best = 1;
+            let bestZoom = layout(1);
+            for (let cols = 2; cols <= 3 && bestZoom < wanted && rows.length >= cols * 2; cols++) {
+                const z = layout(cols);
+                if (z > bestZoom + 0.01) { best = cols; bestZoom = z; }
+            }
+            const z = Math.max(0.1, Math.floor(layout(best) * 1000) / 1000);
+            container.style.zoom = z === 1 ? '' : String(z);
         }
     };
 

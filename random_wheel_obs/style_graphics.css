@@ -117,6 +117,14 @@ body.view-tournament #groups-container {
             flex-direction: column;
             gap: 15px;
 }
+/* Long schedules: fitTournament() in script.js splits the table into columns */
+body.view-tournament #groups-container.multi-col {
+            max-width: none;
+            width: calc(var(--tour-cols, 2) * 820px + (var(--tour-cols, 2) - 1) * 20px);
+}
+body.view-tournament .multi-col .col-time { white-space: nowrap; }
+body.view-tournament .tour-columns { display: flex; align-items: flex-start; gap: 20px; }
+body.view-tournament .tour-columns > .tour-table-container { flex: 1 1 0; min-width: 0; }
 body.view-tournament .tour-header {
             text-align: center;
             margin-bottom: 15px;
