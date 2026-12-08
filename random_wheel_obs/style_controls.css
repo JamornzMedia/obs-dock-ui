@@ -622,3 +622,15 @@ p.scale-sub { margin-top: -4px; }
 
 .rules-div-card { border-color: #3b5bdb; }
 .link-btn { background: none; border: none; padding: 0 2px; margin-left: 4px; color: #93c5fd; text-decoration: underline; font: inherit; font-size: 13px; cursor: pointer; }
+
+/* ---------- Match table on screen: mode, scroll buttons ---------- */
+.seg.tour-mode { width: 100%; }
+.seg.tour-mode label { flex: 1; }
+.seg.tour-mode span { flex: 1; text-align: center; }
+.seg { position: relative; }
+.tour-remote { display: flex; flex-direction: column; gap: 10px; }
+.tour-status { margin: 0; font-size: 15px; font-weight: 700; color: var(--text); text-align: center; }
+.tour-pad { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tour-remote .btn-block { margin-top: 0; }
+.tour-stepper { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+.tour-stepper input { text-align: center; }

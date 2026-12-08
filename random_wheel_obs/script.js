@@ -311,6 +311,61 @@ document.addEventListener('DOMContentLoaded', () => {
         triggerUpdate: () => localStorage.setItem('updateGraphics', Date.now())
     };
 
+    // Scrolling match table: the control panel and the overlay both work out the position from the
+    // same saved state { index, auto, at }, so auto-scroll keeps running when the panel is closed.
+    const TourScroll = {
+        options() {
+            const s = StateManager.load('wheelSettings') || {};
+            const num = (v, lo, hi, def) => { const n = Number(v); return v !== undefined && v !== '' && isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
+            return {
+                scroll: s.tourMode === 'scroll',
+                rows: Math.round(num(s.tourRows, 2, 20, 8)),
+                text: num(s.tourText, 50, 200, 100) / 100,
+                width: num(s.tourWidth, 30, 100, 100) / 100,
+                height: num(s.tourHeight, 30, 100, 100) / 100,
+                secs: num(s.tourAutoSecs, 2, 120, 8),
+                loop: !!s.tourLoop
+            };
+        },
+        // One entry per table row: a match number, or null for a morning/afternoon title row
+        list() {
+            const data = StateManager.load('tournamentSchedule');
+            const out = [];
+            ((data && data.sessions) || []).forEach(s => {
+                if (s.hasSplit) out.push(null);
+                s.matches.forEach(m => out.push(m.num));
+            });
+            return out;
+        },
+        now() {
+            const opt = this.options();
+            const list = this.list();
+            const max = Math.max(0, list.length - opt.rows);
+            const st = StateManager.load('tourScroll') || {};
+            let index = Math.min(max, Math.max(0, Number(st.index) || 0));
+            let auto = !!st.auto && max > 0;
+            if (auto) {
+                const stops = [index];
+                for (let i = index + opt.rows; stops[stops.length - 1] < max; i += opt.rows) stops.push(Math.min(i, max));
+                const step = Math.max(0, Math.floor((Date.now() - (Number(st.at) || 0)) / (opt.secs * 1000)));
+                if (step < stops.length) {
+                    index = stops[step];
+                    if (step === stops.length - 1 && !opt.loop) auto = false;
+                } else if (!opt.loop) {
+                    index = max; auto = false;
+                } else {
+                    // After the first pass, loop through the whole table from the top
+                    const all = [0];
+                    for (let i = opt.rows; all[all.length - 1] < max; i += opt.rows) all.push(Math.min(i, max));
+                    index = all[(step - stops.length) % all.length];
+                }
+            }
+            const seen = list.slice(index, index + opt.rows).filter(n => n !== null);
+            return { opt, list, max, index, auto, first: seen[0], last: seen[seen.length - 1], total: list.filter(n => n !== null).length };
+        },
+        set(index, auto = false) { StateManager.save('tourScroll', { index, auto, at: Date.now() }); }
+    };
+
     // --- MODULE 3: CONTROLS PAGE MANAGER ---
     const ControlsManager = {
         inputs: {},
@@ -328,6 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 this.bindSiblingUI();
                 this.bindLogoManager();
                 this.bindScaleControls();
+                this.bindTourDisplay();
                 this.bindArchive();
                 this.bindSpinTime();
                 const tourSel = document.getElementById('tour-division-select');
@@ -606,6 +662,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!confirm('เคลียร์ข้อมูลตารางการแข่งขันทั้งหมดใช่หรือไม่?\n\n(ฟอร์มกรอกข้อมูลและรายชื่อทีมจะถูกล้างด้วย)')) return;
                     // Clear localStorage
                     localStorage.removeItem('tournamentSchedule');
+                    StateManager.remove('tourScroll');
+                    this.syncTourDisplay();
                     localStorage.removeItem('tournamentSettings');
                     // Clear form fields
                     ['tour-name', 'tour-desc', 'tour-teams-input'].forEach(id => {
@@ -868,6 +926,8 @@ document.addEventListener('DOMContentLoaded', () => {
             };
 
             localStorage.setItem('tournamentSchedule', JSON.stringify(scheduleData));
+            StateManager.remove('tourScroll');
+            this.syncTourDisplay();
             this.saveTournamentInputSettings();
             this.toast('สร้างตารางการแข่งขันแล้ว', 'ok');
             StateManager.triggerUpdate();
@@ -934,6 +994,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 groupsWidth: getNumValue('scale-groupsw', 100),
                 groupsAlign: (document.querySelector('input[name="groups-align"]:checked') || {}).value || 'center',
                 tourScale: getNumValue('scale-tour', 100),
+                tourMode: (document.querySelector('input[name="tour-mode"]:checked') || {}).value || 'fit',
+                tourRows: getNumValue('tour-rows', 8),
+                tourText: getNumValue('scale-tourtext', 100),
+                tourWidth: getNumValue('scale-tourw', 100),
+                tourHeight: getNumValue('scale-tourh', 100),
+                tourAutoSecs: getNumValue('tour-auto-secs', 8),
+                tourLoop: getValue('tour-loop', false),
 
                 wheelTheme: getValue('wheel-theme', 'classic'),
                 winnerTheme: getValue('winner-theme', 'classic'),
@@ -2370,6 +2437,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 groupsScale: 'scale-groups',
                 groupsWidth: 'scale-groupsw',
                 tourScale: 'scale-tour',
+                tourRows: 'tour-rows',
+                tourText: 'scale-tourtext',
+                tourWidth: 'scale-tourw',
+                tourHeight: 'scale-tourh',
+                tourAutoSecs: 'tour-auto-secs',
+                tourLoop: 'tour-loop',
                 tableTheme: 'table-theme',
             };
 
@@ -2439,6 +2512,7 @@ document.addEventListener('DOMContentLoaded', () => {
             this.populateSiblingUI();
             if (this.syncThemeGrids) { this.syncThemeGrids(); this.drawWheelPreviews(); }
             if (this.syncScaleNumbers) this.syncScaleNumbers();
+            this.syncTourDisplay(true);
             if (this.syncSpinTime) this.syncSpinTime();
             const titleEl = document.getElementById('draw-title');
             if (titleEl && titleEl !== document.activeElement) titleEl.value = this.divisionTitle();
@@ -2837,7 +2911,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Size sliders: range + number box + reset, kept in step
         bindScaleControls() {
-            ['wheel', 'winner', 'groups', 'groupsw', 'tour'].forEach(key => {
+            ['wheel', 'winner', 'groups', 'groupsw', 'tour', 'tourtext', 'tourw', 'tourh'].forEach(key => {
                 const range = document.getElementById('scale-' + key);
                 const num = document.getElementById('scale-' + key + '-num');
                 if (!range || !num) return;
@@ -2862,8 +2936,73 @@ document.addEventListener('DOMContentLoaded', () => {
             this.syncScaleNumbers();
         },
 
+        // "แสดงบนจอ" card in the match table tab: display mode, size and scroll buttons
+        bindTourDisplay() {
+            const rows = document.getElementById('tour-rows');
+            if (!rows) return;
+            document.querySelectorAll('input[name="tour-mode"]').forEach(el => el.addEventListener('change', () => {
+                this.saveAllSettings();
+                this.syncTourDisplay();
+            }));
+            ['tour-rows', 'tour-auto-secs'].forEach(id => {
+                const el = document.getElementById(id);
+                el.addEventListener('change', () => {
+                    const v = Math.round(Number(el.value)) || Number(el.defaultValue);
+                    el.value = Math.min(Number(el.max), Math.max(Number(el.min), v));
+                    this.saveAllSettings();
+                    this.syncTourDisplay();
+                });
+            });
+            document.querySelectorAll('[data-rows-step]').forEach(b => b.addEventListener('click', () => {
+                rows.value = Number(rows.value) + Number(b.dataset.rowsStep);
+                rows.dispatchEvent(new Event('change'));
+            }));
+            document.querySelectorAll('[data-tour-scroll]').forEach(b => b.addEventListener('click', () => {
+                const p = TourScroll.now();
+                const page = p.opt.rows;
+                const to = { top: 0, end: p.max, prev: p.index - page, next: p.index + page, up: p.index - 1, down: p.index + 1 }[b.dataset.tourScroll];
+                TourScroll.set(Math.min(p.max, Math.max(0, to)));
+                this.syncTourDisplay();
+            }));
+            document.getElementById('tour-auto-btn').addEventListener('click', () => {
+                const p = TourScroll.now();
+                if (p.auto) TourScroll.set(p.index);
+                else TourScroll.set(p.index >= p.max ? 0 : p.index, true);
+                this.syncTourDisplay();
+            });
+            this.syncTourDisplay(true);
+            setInterval(() => this.syncTourDisplay(), 500);
+        },
+
+        syncTourDisplay(loadMode = false) {
+            const card = document.getElementById('tour-display-card');
+            if (!card) return;
+            const p = TourScroll.now();
+            const scroll = p.opt.scroll;
+            if (loadMode) document.querySelectorAll('input[name="tour-mode"]').forEach(el => { el.checked = el.value === (scroll ? 'scroll' : 'fit'); });
+            card.querySelectorAll('[data-tour-only]').forEach(el => { el.hidden = el.dataset.tourOnly !== (scroll ? 'scroll' : 'fit'); });
+            const status = !p.total ? 'ยังไม่มีตาราง กดสร้างตารางการแข่งขันก่อน'
+                : `กำลังโชว์คู่ที่ ${p.first}–${p.last} จาก ${p.total} คู่${p.auto ? ' · เลื่อนอัตโนมัติ' : p.max && p.index >= p.max ? ' · ถึงคู่สุดท้ายแล้ว' : ''}`;
+            const statusEl = document.getElementById('tour-scroll-status');
+            if (statusEl.textContent !== status) statusEl.textContent = status;
+            card.querySelectorAll('[data-tour-scroll]').forEach(b => {
+                const back = ['top', 'prev', 'up'].includes(b.dataset.tourScroll);
+                b.disabled = back ? p.index <= 0 : p.index >= p.max;
+            });
+            const autoBtn = document.getElementById('tour-auto-btn');
+            autoBtn.disabled = p.max === 0;
+            const label = p.auto ? 'หยุดเลื่อน' : 'เริ่มเลื่อนอัตโนมัติ';
+            const labelEl = autoBtn.querySelector('span');
+            if (labelEl.textContent !== label) {
+                labelEl.textContent = label;
+                autoBtn.classList.toggle('btn-danger', p.auto);
+                autoBtn.classList.toggle('btn-success', !p.auto);
+                autoBtn.querySelector('use').setAttribute('href', p.auto ? '#i-stop' : '#i-play');
+            }
+        },
+
         syncScaleNumbers() {
-            ['wheel', 'winner', 'groups', 'groupsw', 'tour'].forEach(key => {
+            ['wheel', 'winner', 'groups', 'groupsw', 'tour', 'tourtext', 'tourw', 'tourh'].forEach(key => {
                 const range = document.getElementById('scale-' + key);
                 const num = document.getElementById('scale-' + key + '-num');
                 if (range && num && num !== document.activeElement) num.value = range.value;
@@ -3166,7 +3305,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Apply Wheel Layout
             // On-screen size set from the control panel (100% = original)
             const pct = (v) => { const n = Number(v); return (isFinite(n) && n >= 30 && n <= 250) ? n / 100 : 1; };
-            const scaleKey = { 'Wheels Display': 'wheelScale', 'Winner Display': 'winnerScale', 'Grouping Display': 'groupsScale', 'Tournament Display': 'tourScale' }[page];
+            const scaleKey = { 'Wheels Display': 'wheelScale', 'Winner Display': 'winnerScale', 'Grouping Display': 'groupsScale' }[page]; // the match table sizes itself in renderTournament()
             if (scaleKey) {
                 const z = pct(settings[scaleKey]);
                 const target = page === 'Wheels Display' ? document.querySelector('.wheels-area')
@@ -3571,7 +3710,14 @@ document.addEventListener('DOMContentLoaded', () => {
         renderTournament() {
             const container = document.getElementById('groups-container');
             if (!container) return;
+            // Every storage change lands here: rebuild only when the table or its look changed,
+            // so a running scroll animation is not cut off
+            const signature = ['tournamentSchedule', 'wheelSettings', 'teamLogos'].map(k => localStorage.getItem(k) || '').join('\n');
+            if (signature === this.tourSignature) { this.updateTourScroll(); return; }
+            this.tourSignature = signature;
             container.innerHTML = '';
+            container.removeAttribute('style');
+            container.classList.remove('multi-col', 'tour-scroll');
 
             const scheduleData = JSON.parse(localStorage.getItem('tournamentSchedule'));
             if (!scheduleData || !scheduleData.sessions || scheduleData.sessions.length === 0) {
@@ -3675,12 +3821,76 @@ document.addEventListener('DOMContentLoaded', () => {
             tableContainer.appendChild(table);
             container.appendChild(tableContainer);
 
-            this.fitTournament();
+            this.layoutTournament();
             if (!this.tourFitBound) {
                 this.tourFitBound = true;
-                window.addEventListener('resize', () => this.fitTournament());
-                if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.fitTournament());
+                window.addEventListener('resize', () => this.layoutTournament());
+                if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.layoutTournament());
+                setInterval(() => this.updateTourScroll(), 250);
             }
+        },
+
+        layoutTournament() {
+            if (TourScroll.options().scroll) this.scrollTournament();
+            else this.fitTournament();
+        },
+
+        // Scroll mode: N rows fill the screen (fewer rows = bigger text), the column heads stay put
+        // and the rows slide underneath
+        scrollTournament() {
+            const container = document.getElementById('groups-container');
+            const rows = container ? Array.from(container.querySelectorAll('tbody > tr')) : [];
+            if (!rows.length) return;
+            const opt = TourScroll.options();
+            const heads = Array.from(container.querySelectorAll('thead th'));
+            const widths = { 'col-num': 6, 'col-time': 12, 'col-group': 6, 'col-vs': 6 };
+            const cols = '<colgroup>' + heads.map(th => widths[th.className] ? `<col style="width:${widths[th.className]}%">` : '<col>').join('') + '</colgroup>';
+            const headHtml = container.querySelector('thead').outerHTML;
+
+            container.classList.remove('multi-col');
+            container.classList.add('tour-scroll');
+            container.style.zoom = '';
+            container.style.width = (opt.width * 100) + '%';
+
+            const box = document.createElement('div');
+            box.className = 'tour-table-container';
+            box.innerHTML = `<table class="tour-table tour-head">${cols}${headHtml}</table><div class="tour-view"><table class="tour-table tour-body">${cols}<tbody></tbody></table></div>`;
+            const body = box.querySelector('tbody');
+            rows.forEach(tr => body.appendChild(tr));
+            container.querySelectorAll(':scope > .tour-columns, :scope > .tour-table-container').forEach(el => el.remove());
+            container.appendChild(box);
+
+            const pad = getComputedStyle(document.body);
+            const availH = window.innerHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+            const borders = box.offsetHeight - box.clientHeight;
+            const space = availH * opt.height - (box.getBoundingClientRect().top - container.getBoundingClientRect().top) - borders;
+            const headH = Math.round(Math.min(64, Math.max(26, space / (opt.rows + 0.6) * 0.6)));
+            const rowH = Math.max(18, Math.floor((space - headH) / opt.rows));
+            const font = Math.min(rowH * 0.56, Math.min(rowH * 0.42, box.clientWidth / 42) * opt.text);
+            container.style.setProperty('--tour-row-h', rowH + 'px');
+            container.style.setProperty('--tour-head-h', headH + 'px');
+            container.style.setProperty('--tour-font', font.toFixed(1) + 'px');
+            container.style.setProperty('--tour-head-font', Math.max(12, Math.min(headH * 0.5, font * 0.75)).toFixed(1) + 'px');
+            box.querySelector('.tour-view').style.height = rowH * Math.min(opt.rows, rows.length) + 'px';
+
+            // A name too long for its cell gets smaller by itself; the rest stay big
+            const names = Array.from(box.querySelectorAll('.team-name'));
+            names.forEach(el => { el.style.fontSize = ''; });
+            names.map(el => [el, el.clientWidth / el.scrollWidth]).forEach(([el, k]) => {
+                if (k < 1) el.style.fontSize = Math.max(0.5, k * 0.98).toFixed(3) + 'em';
+            });
+
+            this.tourRowH = rowH;
+            this.updateTourScroll(true);
+        },
+
+        updateTourScroll(instant = false) {
+            const body = document.querySelector('.tour-scroll .tour-body');
+            if (!body) return;
+            const y = `translateY(${-TourScroll.now().index * this.tourRowH}px)`;
+            if (body.style.transform === y) return;
+            body.style.transition = instant === true ? 'none' : '';
+            body.style.transform = y;
         },
 
         // Keep the whole match table inside the Browser Source: when one column is too tall, split it
@@ -3691,6 +3901,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!rows.length) return;
 
             const n = Number((StateManager.load('wheelSettings') || {}).tourScale);
+            const text = TourScroll.options().text;
             const wanted = (isFinite(n) && n >= 30 && n <= 250) ? n / 100 : 1;
             const pad = getComputedStyle(document.body);
             const availH = window.innerHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
@@ -3717,9 +3928,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 container.appendChild(wrap);
                 container.classList.toggle('multi-col', cols > 1);
                 container.style.zoom = '';
+                container.style.minWidth = '';
                 container.style.setProperty('--tour-cols', cols);
-                // One column is fluid in width, so only its height has to fit
-                const byWidth = cols > 1 ? availW / container.offsetWidth : Infinity;
+                container.style.setProperty('--tour-text', text);
+                container.style.setProperty('--tour-col', '820px');
+                // Bigger text can need wider columns
+                const need = Math.max(...Array.from(wrap.querySelectorAll('table'), t => t.offsetWidth)) + 2;
+                const wider = need > wrap.firstChild.clientWidth + 2;
+                if (wider && cols > 1) container.style.setProperty('--tour-col', need + 'px');
+                if (wider && cols === 1) container.style.minWidth = need + 'px';
+                // One normal column is fluid in width, so only its height has to fit
+                const byWidth = cols > 1 || wider ? availW / container.offsetWidth : Infinity;
                 return Math.min(wanted, availH / container.offsetHeight, byWidth);
             };
 

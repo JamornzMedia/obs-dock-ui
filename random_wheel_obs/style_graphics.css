@@ -120,7 +120,7 @@ body.view-tournament #groups-container {
 /* Long schedules: fitTournament() in script.js splits the table into columns */
 body.view-tournament #groups-container.multi-col {
             max-width: none;
-            width: calc(var(--tour-cols, 2) * 820px + (var(--tour-cols, 2) - 1) * 20px);
+            width: calc(var(--tour-cols, 2) * var(--tour-col, 820px) + (var(--tour-cols, 2) - 1) * 20px);
 }
 body.view-tournament .multi-col .col-time { white-space: nowrap; }
 body.view-tournament .tour-columns { display: flex; align-items: flex-start; gap: 20px; }
@@ -151,7 +151,7 @@ body.view-tournament .tour-table-container {
 body.view-tournament .tour-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 15px;
+            font-size: calc(15px * var(--tour-text, 1));
             text-align: left;
 }
 body.view-tournament .tour-table th {
@@ -251,8 +251,26 @@ body.view-tournament .team-name {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            max-width: 220px;
+            max-width: calc(220px * var(--tour-text, 1));
 }
+/* Scroll mode: column heads stay, rows slide inside .tour-view (scrollTournament() in script.js) */
+body.view-tournament #groups-container.tour-scroll { max-width: none; box-sizing: border-box; padding: 0; }
+body.view-tournament .tour-scroll .tour-header { margin-bottom: 0; }
+body.view-tournament .tour-scroll .tour-header h1 { font-size: 40px; line-height: 1.25; }
+body.view-tournament .tour-scroll .tour-header p { margin-top: 0; font-size: 22px; }
+body.view-tournament .tour-scroll .tour-table { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--tour-font); }
+body.view-tournament .tour-scroll .tour-table th { box-sizing: border-box; height: var(--tour-head-h); padding: 0 0.5em; font-size: var(--tour-head-font); line-height: 1.2; white-space: nowrap; }
+body.view-tournament .tour-scroll .tour-table td,
+body.view-tournament .tour-scroll .tour-table td.session-title { box-sizing: border-box; height: var(--tour-row-h); padding: 0 0.5em !important; line-height: 1.25; white-space: nowrap; overflow: hidden; }
+body.view-tournament .tour-scroll .session-title { font-size: 0.85em; }
+body.view-tournament .tour-scroll .col-time { font-size: 0.8em; font-family: inherit; font-variant-numeric: tabular-nums; }
+body.view-tournament .tour-scroll th.col-time { font-size: var(--tour-head-font); }
+body.view-tournament .tour-scroll td.col-vs { font-size: 0.7em; }
+body.view-tournament .tour-scroll .team-container { gap: 0.4em; min-width: 0; }
+body.view-tournament .tour-scroll .team-name { max-width: none; min-width: 0; line-height: 1.7; }
+body.view-tournament .tour-scroll .table-team-logo { width: calc(var(--tour-row-h) * 0.62); height: calc(var(--tour-row-h) * 0.62); }
+body.view-tournament .tour-view { overflow: hidden; }
+body.view-tournament .tour-body { transition: transform 0.9s cubic-bezier(0.4, 0, 0.2, 1); will-change: transform; }
 body.view-tournament .table-team-logo {
             width: 24px;
             height: 24px;

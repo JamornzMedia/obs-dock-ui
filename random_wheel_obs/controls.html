@@ -16,6 +16,11 @@
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
         <defs>
             <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 3v7M12 14v7M3 12h7M14 12h7M5.6 5.6l5 5M13.4 13.4l5 5M18.4 5.6l-5 5M10.6 13.4l-5 5"/></symbol>
+            <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="i-top" viewBox="0 0 24 24"><path d="M6 5h12M6 18l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="i-end" viewBox="0 0 24 24"><path d="M6 19h12M6 6l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+            <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
             <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
             <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5 10-11"/></symbol>
             <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></symbol>
@@ -366,6 +371,80 @@
                         </button>
                     </div>
                 </div>
+
+                <div class="card" id="tour-display-card">
+                    <h2>แสดงตารางบนจอ</h2>
+                    <div class="seg tour-mode" role="radiogroup" aria-label="รูปแบบการแสดงตาราง">
+                        <label><input type="radio" name="tour-mode" value="fit" checked><span>ครบทุกคู่ในจอเดียว</span></label>
+                        <label><input type="radio" name="tour-mode" value="scroll"><span>เลื่อนทีละหน้า (ตัวใหญ่)</span></label>
+                    </div>
+
+                    <div class="tour-remote" data-tour-only="scroll">
+                        <p class="tour-status" id="tour-scroll-status" aria-live="polite"></p>
+                        <div class="tour-pad">
+                            <button type="button" class="btn btn-primary" data-tour-scroll="prev"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg><span>หน้าก่อน</span></button>
+                            <button type="button" class="btn btn-primary" data-tour-scroll="next"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span>หน้าถัดไป</span></button>
+                            <button type="button" class="btn btn-ghost" data-tour-scroll="up"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg><span>ขึ้น 1 คู่</span></button>
+                            <button type="button" class="btn btn-ghost" data-tour-scroll="down"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg><span>ลง 1 คู่</span></button>
+                            <button type="button" class="btn btn-ghost" data-tour-scroll="top"><svg class="icon" aria-hidden="true"><use href="#i-top"/></svg><span>คู่แรก</span></button>
+                            <button type="button" class="btn btn-ghost" data-tour-scroll="end"><svg class="icon" aria-hidden="true"><use href="#i-end"/></svg><span>คู่สุดท้าย</span></button>
+                        </div>
+                        <button type="button" class="btn btn-success btn-block" id="tour-auto-btn"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>เริ่มเลื่อนอัตโนมัติ</span></button>
+                        <div class="grid-2 tight">
+                            <div class="field">
+                                <label class="field-label" for="tour-rows">โชว์หน้าละกี่คู่ (น้อย = ตัวใหญ่)</label>
+                                <div class="tour-stepper">
+                                    <button type="button" class="btn btn-ghost" data-rows-step="-1" aria-label="ลด 1 คู่" title="ลด 1 คู่">−</button>
+                                    <input type="number" id="tour-rows" min="2" max="20" value="8">
+                                    <button type="button" class="btn btn-ghost" data-rows-step="1" aria-label="เพิ่ม 1 คู่" title="เพิ่ม 1 คู่">+</button>
+                                </div>
+                            </div>
+                            <div class="field">
+                                <label class="field-label" for="tour-auto-secs">เลื่อนอัตโนมัติทุกกี่วินาที</label>
+                                <input type="number" id="tour-auto-secs" min="2" max="120" value="8">
+                            </div>
+                        </div>
+                        <label class="switch-row"><input type="checkbox" id="tour-loop"><span>ถึงคู่สุดท้ายแล้ววนกลับไปคู่แรก</span></label>
+                    </div>
+
+                    <div class="scale-row">
+                        <label class="scale-label" for="scale-tourtext">ขนาดตัวหนังสือ</label>
+                        <input type="range" id="scale-tourtext" class="scale-range" min="50" max="200" step="5" value="100">
+                        <div class="scale-num-wrap">
+                            <label class="sr-only" for="scale-tourtext-num">ขนาดตัวหนังสือ (เปอร์เซ็นต์)</label>
+                            <input type="number" id="scale-tourtext-num" class="scale-num" min="50" max="200" step="5" value="100"><span>%</span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-ghost scale-reset" data-scale-reset="tourtext" title="กลับเป็น 100%" aria-label="ขนาดตัวหนังสือ กลับเป็น 100%">100%</button>
+                    </div>
+                    <div class="scale-row" data-tour-only="scroll">
+                        <label class="scale-label" for="scale-tourw">ความกว้างตาราง</label>
+                        <input type="range" id="scale-tourw" class="scale-range" min="30" max="100" step="5" value="100">
+                        <div class="scale-num-wrap">
+                            <label class="sr-only" for="scale-tourw-num">ความกว้างตาราง (เปอร์เซ็นต์)</label>
+                            <input type="number" id="scale-tourw-num" class="scale-num" min="30" max="100" step="5" value="100"><span>%</span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-ghost scale-reset" data-scale-reset="tourw" title="กลับเป็น 100%" aria-label="ความกว้างตาราง กลับเป็น 100%">100%</button>
+                    </div>
+                    <div class="scale-row" data-tour-only="scroll">
+                        <label class="scale-label" for="scale-tourh">ความสูงตาราง</label>
+                        <input type="range" id="scale-tourh" class="scale-range" min="30" max="100" step="5" value="100">
+                        <div class="scale-num-wrap">
+                            <label class="sr-only" for="scale-tourh-num">ความสูงตาราง (เปอร์เซ็นต์)</label>
+                            <input type="number" id="scale-tourh-num" class="scale-num" min="30" max="100" step="5" value="100"><span>%</span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-ghost scale-reset" data-scale-reset="tourh" title="กลับเป็น 100%" aria-label="ความสูงตาราง กลับเป็น 100%">100%</button>
+                    </div>
+                    <div class="scale-row" data-tour-only="fit">
+                        <label class="scale-label" for="scale-tour">ขนาดทั้งตาราง</label>
+                        <input type="range" id="scale-tour" class="scale-range" min="30" max="250" step="5" value="100">
+                        <div class="scale-num-wrap">
+                            <label class="sr-only" for="scale-tour-num">ขนาดทั้งตาราง (เปอร์เซ็นต์)</label>
+                            <input type="number" id="scale-tour-num" class="scale-num" min="30" max="250" step="5" value="100"><span>%</span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-ghost scale-reset" data-scale-reset="tour" title="กลับเป็น 100%" aria-label="ขนาดทั้งตาราง กลับเป็น 100%">100%</button>
+                    </div>
+                    <p class="hint" data-tour-only="fit">ถ้าคู่เยอะ ตัวหนังสือจะถูกย่อให้ครบในจอ อยากให้ตัวใหญ่ ให้เลือก "เลื่อนทีละหน้า"</p>
+                </div>
             </section>
 
             <!-- TAB 6: Saved results + clear cache -->
@@ -478,15 +557,7 @@
                         </div>
                     </div>
                     <p class="hint scale-sub">ความกว้าง = ตารางกินพื้นที่กี่ % ของจอ ตัวอักษรไม่เล็กลง ถ้าตารางแคบแล้วชื่อทีมโดนตัด ให้ลดจำนวนคอลัมน์ตารางสายด้านล่าง</p>
-                    <div class="scale-row">
-                        <label class="scale-label" for="scale-tour">ตารางแข่ง</label>
-                        <input type="range" id="scale-tour" class="scale-range" min="30" max="250" step="5" value="100">
-                        <div class="scale-num-wrap">
-                            <label class="sr-only" for="scale-tour-num">ตารางแข่ง (เปอร์เซ็นต์)</label>
-                            <input type="number" id="scale-tour-num" class="scale-num" min="30" max="250" step="5" value="100"><span>%</span>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-ghost scale-reset" data-scale-reset="tour" title="กลับเป็น 100%" aria-label="ตารางแข่ง กลับเป็น 100%">100%</button>
-                    </div>
+                    <p class="hint">ขนาดตารางแข่งและโหมดเลื่อน อยู่ในแท็บตารางแข่ง</p>
                 </div>
 
                 <div class="card">
