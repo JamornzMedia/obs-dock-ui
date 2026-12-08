@@ -4,7 +4,7 @@
 export const translations = {
     // English
     en: {
-        appTitle: "Football Scoreboard Controller - V2.9.6.0 (OBSScore)",
+        appTitle: "Football Scoreboard Controller - V2.9.6.1 (OBSScore)",
         excel: "Excel",
         matchId: "ID:",
         load: "Load",
@@ -312,6 +312,16 @@ export const translations = {
         changelogContent: `
             <ul class="changelog-list">
                 <li>
+                    <h5>Version 2.9.6.1</h5>
+                    <ul>
+                        <li><strong>Third team colour:</strong> team settings (gear) → "Colour 3". Three-colour patterns use it; without it they use the secondary colour.</li>
+                        <li><strong>16 more kit patterns</strong> (44 in all), mostly vertical and three-colour.</li>
+                        <li><strong>Kit Color sources:</strong> Create Source → Colours and logos: the team's shirt colours and pattern as a full box, a shirt or a vertical bar, updated live.</li>
+                        <li><strong>Tournament Manager:</strong> a draw saves the penalty shootout from the penalty panel; a match won in normal time saves only the score. Refreshing the data keeps the Match ID that was set.</li>
+                        <li><strong>YouTube:</strong> starting the match clock warns when this match has no YouTube timestamp yet.</li>
+                    </ul>
+                </li>
+                <li>
                     <h5>Version 2.9.6.0</h5>
                     <ul>
                         <li><strong>Province map:</strong> Online &amp; Ranking → Map now shows all 77 provinces. Zoom with the buttons, mouse wheel or two fingers, drag to move, tap a region chip to zoom to it, tap a province to see its users.</li>
@@ -479,7 +489,7 @@ export const translations = {
     },
     // ภาษาไทย
     th: {
-        appTitle: "โปรแกรมควบคุมสกอร์บอร์ดฟุตบอล - V2.9.6.0 (OBSScore)",
+        appTitle: "โปรแกรมควบคุมสกอร์บอร์ดฟุตบอล - V2.9.6.1 (OBSScore)",
         excel: "Excel",
         matchId: "ID:",
         load: "โหลด",
@@ -787,6 +797,16 @@ export const translations = {
         changelogTitle: "ประวัติการอัปเดต",
         changelogContent: `
             <ul class="changelog-list">
+                <li>
+                    <h5>เวอร์ชัน 2.9.6.1</h5>
+                    <ul>
+                        <li><strong>สีที่ 3 ของทีม:</strong> ปุ่มเฟือง (ตั้งค่าทีม) → "สีที่ 3" ลาย 3 สีใช้สีนี้ ถ้าไม่ตั้งจะใช้สีรองแทน</li>
+                        <li><strong>ลายเสื้อเพิ่ม 16 แบบ</strong> (รวม 44 แบบ) เน้นแนวตั้งและลาย 3 สี</li>
+                        <li><strong>Source ลายเสื้อ:</strong> สร้าง Source → สีและโลโก้ ได้สีและลายเสื้อของทีมเป็นกรอบเต็ม รูปเสื้อ หรือแถบแนวตั้ง เปลี่ยนตาม Dock ทันที</li>
+                        <li><strong>Tournament Manager:</strong> คู่ที่เสมอ บันทึกผลจุดโทษจากแผงยิงจุดโทษ คู่ที่ชนะในเวลา บันทึกแค่คะแนนหลัก · ดึงข้อมูลใหม่แล้ว Match ID ไม่กลับไป 1</li>
+                        <li><strong>YouTube:</strong> กดเริ่มเวลาแล้วเตือน ถ้าคู่นี้ยังไม่ได้บันทึก YouTube</li>
+                    </ul>
+                </li>
                 <li>
                     <h5>เวอร์ชัน 2.9.6.0</h5>
                     <ul>

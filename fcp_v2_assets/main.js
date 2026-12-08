@@ -1,7 +1,7 @@
 // fcp_v2_assets/main.js
 
-import { VERSION, UPDATE_DATE } from './version.js?v=2.9.6.0d';
-import { translations } from './languages.js?v=2.9.6.0e';
+import { VERSION, UPDATE_DATE } from './version.js?v=2.9.6.1e';
+import { translations } from './languages.js?v=2.9.6.1e';
 import { startUsageTracking, updateRankDisplay, getUsageData, getRank, formatUsageTime, fetchFirebaseUserData } from './usage-tracker.js';
 
 // Update version text elements as early as possible
@@ -1464,27 +1464,75 @@ const resetTeamColors = () => {
     showToast(translations[currentLang].toastColorsCleared, 'info');
 }
 
-const saveTeamColors = (teamName, color1, color2) => {
+// Jersey colors are remembered per division ("รุ่น"): the same team name in รุ่น U12 and รุ่นประชาชน keeps
+// two separate colors. Key = "<division>||<team>"; without a division the plain team name is used (old format).
+let currentColorDivision = '';
+const teamColorKey = (teamName, division) => {
+    const name = String(teamName || '').replace(/\//g, ' ').trim();
+    const div = String(division || '').replace(/\s+/g, ' ').trim();
+    return div ? `${div}||${name}` : name;
+};
+
+const saveTeamColors = (teamName, color1, color2, division = currentColorDivision, color3) => {
     const defaultNameA = translations[currentLang].teamA;
     const defaultNameB = translations[currentLang].teamB;
     if (!teamName || teamName.replace(/\s/g, '') === defaultNameA || teamName.replace(/\s/g, '') === defaultNameB) return;
     try {
         const colors = JSON.parse(localStorage.getItem(TEAM_COLORS_KEY) || '{}');
-        colors[teamName.replace(/\//g, ' ').trim()] = { color1, color2 };
+        const key = teamColorKey(teamName, division);
+        const keep3 = color3 !== undefined ? color3 : (colors[key] && colors[key].color3) || '';
+        colors[key] = keep3 ? { color1, color2, color3: keep3 } : { color1, color2 };
         localStorage.setItem(TEAM_COLORS_KEY, JSON.stringify(colors));
     } catch (e) {
         console.error("Failed to save team colors:", e);
     }
 };
 
-const loadTeamColors = (teamName) => {
+// With a division: that division's color, else a color saved before divisions were remembered (old key).
+const loadTeamColors = (teamName, division = currentColorDivision) => {
     try {
         const colors = JSON.parse(localStorage.getItem(TEAM_COLORS_KEY) || '{}');
-        return colors[teamName.replace(/\//g, ' ').trim()];
+        return colors[teamColorKey(teamName, division)] || (division ? colors[teamColorKey(teamName, '')] : undefined);
     } catch (e) {
         console.error("Failed to load team colors:", e);
         return null;
     }
+};
+
+// Finds which column holds the division in a Sheet / Excel / CSV. Every user names columns differently
+// (label1..label5, "รุ่น", "Category" ...), so: a header that says division wins; otherwise the column whose
+// values look like a division ("รุ่น U12", "ประชาชนชาย", "U10", "Senior") and not like a round, field, time,
+// match number or team. Returns -1 when nothing looks like a division.
+const DIVISION_HEADER_RE = /^(division|category|class|agegroup|age|รุ่น|รุ่นการแข่งขัน|รุ่นอายุ|ประเภท|ประเภทการแข่งขัน|ระดับ)$/i;
+const DIVISION_VALUE_RE = /(รุ่น|ประชาชน|อาวุโส|เยาวชน|ยุวชน|อายุ|หญิง|ชาย|นักเรียน|ประถม|มัธยม|ปี\b|^u\s?\d{1,2}\b|\bu\s?\d{1,2}\b|division|category|senior|junior|youth|veteran|master|women|men\b|ladies|open\b|^class\b)/i;
+const NOT_DIVISION_VALUE_RE = /(รอบ|ชิง|สาย\s|คู่ที่|สนาม|court|field|pitch|semi|final|group|round|quarter|^\d{1,2}[:.]\d{2}|น\.$|^\d+$|^#\d+$)/i;
+const NOT_DIVISION_HEADER_RE = /^(matchid|id|no|teama|teamb|colora2?|colorb2?|logoa|logob|scorea|scoreb|status|winner|time|matchtime|เวลา|field|court|pitch|สนาม|round|รอบ|matchno|matchorder|order|คู่ที่)$/i;
+const detectDivisionColumn = (rows) => {
+    if (!Array.isArray(rows) || !rows.length || !Array.isArray(rows[0])) return -1;
+    const header = rows[0].map(h => String(h || '').toLowerCase().replace(/[\s_\-]+/g, ''));
+    const byHeader = header.findIndex(h => DIVISION_HEADER_RE.test(h));
+    if (byHeader !== -1) return byHeader;
+    const body = rows.slice(1, 400);
+    let best = -1, bestScore = 0;
+    header.forEach((h, col) => {
+        if (NOT_DIVISION_HEADER_RE.test(h)) return;
+        let yes = 0, no = 0, filled = 0;
+        const distinct = new Set();
+        body.forEach(r => {
+            const v = String((r && r[col]) ?? '').trim();
+            if (!v) return;
+            filled++;
+            distinct.add(v);
+            if (NOT_DIVISION_VALUE_RE.test(v)) no++;
+            else if (DIVISION_VALUE_RE.test(v)) yes++;
+        });
+        if (!filled || !yes) return;
+        // Divisions repeat across many matches: few distinct values compared with the rows filled.
+        const repeat = distinct.size <= Math.max(1, Math.ceil(filled / 2)) ? 1 : 0.5;
+        const score = ((yes - no) / filled) * repeat;
+        if (score > bestScore) { bestScore = score; best = col; }
+    });
+    return bestScore >= 0.5 ? best : -1;
 };
 
 const loadLogoCache = () => {
@@ -1565,8 +1613,8 @@ const pushWebLogo = async (imageSourceName, logoValue, force = false) => {
 };
 
 // Downloads a logo once and keeps a small copy (data URL) in the Dock cache.
-const logoUrlToDataUrl = async (url) => {
-    const response = await fetch(url, { cache: 'force-cache' });
+const logoUrlToDataUrl = async (url, cacheMode = 'force-cache') => {
+    const response = await fetch(url, { cache: cacheMode });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const bitmap = await createImageBitmap(await response.blob());
     const scale = Math.min(1, WEB_LOGO_MAX_PX / Math.max(bitmap.width, bitmap.height));
@@ -1902,6 +1950,13 @@ function kitPatternList() {
         ['centre-h', 'แถบกลาง (ขวาง)'], ['bigcentre-h', 'แถบกลางใหญ่ (ขวาง)'],
         ['twinbars-h', 'แถบคู่ (ขวาง)'], ['bigtwin-h', 'แถบคู่ใหญ่ (ขวาง)'],
         ['halves-h', 'ครึ่งบน/ล่าง (ขวาง)'], ['pinstripes-h', 'เส้นบาง (ขวาง)'], ['sash-r', 'แถบเฉียงกลับ'],
+        // V2.9.6.1: more vertical (แนวตั้ง) patterns; "3 สี" ones also use the team's third colour
+        ['stripes-wide', 'ลายทางตั้งกว้าง'], ['stripes-thin', 'ลายทางตั้งถี่'], ['triple', 'แถบสามเส้น (ตั้ง)'],
+        ['left-band', 'แถบตั้งข้างซ้าย'], ['stripes-3', 'ลายทางตั้ง 3 สี'], ['pinstripes-3', 'เส้นบาง 3 สี (ตั้ง)'],
+        ['tricolour', 'สามส่วน 3 สี (ตั้ง)'], ['halves-3', 'ครึ่งซีก + เส้นกลาง 3 สี'], ['centre-trim', 'แถบกลางขอบ 3 สี'],
+        ['bigcentre-3', 'แถบกลางใหญ่ 3 สี'], ['twinbars-3', 'แถบคู่ 3 สี (ตั้ง)'], ['sides-3', 'ข้างลำตัว 3 สี'],
+        ['stripes-fade', 'ลายทางตั้ง ไล่สี 3'], ['hoops-3', 'ลายขวาง 3 สี'], ['tricolour-h', 'สามส่วน 3 สี (ขวาง)'],
+        ['sash-3', 'แถบเฉียง 3 สี'],
     ];
 }
 function kitPatternKey(name) {
@@ -1924,7 +1979,32 @@ function setKitPattern(team, name, id) {
     } catch (e) {}
     applyKitPattern(team, id);
     if (window.pushPlayScore) window.pushPlayScore({ [`team${team}.pattern`]: id });
+    pushKitState();
 }
+
+// V2.9.6.1: live team kit (colours + pattern) for the "Kit Color" Browser Source (kit_color.html).
+// Sent on a BroadcastChannel and kept in localStorage, so a source that opens later shows it at once.
+const kitChannel = (() => { try { return new BroadcastChannel('kit_color_channel'); } catch (e) { return null; } })();
+function kitTeamState(team) {
+    const master = team === 'A' ? masterTeamA : masterTeamB;
+    const card = document.getElementById(`mbCard${team}`);
+    const shown = card ? getComputedStyle(card).getPropertyValue('--team-color').trim() : '';
+    return {
+        name: String(master.name || '').replace(/\//g, ' '),
+        color1: shown || master.color1 || '#ffffff',
+        color2: master.color2 || '#000000',
+        color3: master.color3 || '',
+        pattern: getKitPattern(team, master.name)
+    };
+}
+function pushKitState() {
+    try {
+        const state = { A: kitTeamState('A'), B: kitTeamState('B'), t: Date.now() };
+        localStorage.setItem('kitColorState', JSON.stringify(state));
+        if (kitChannel) kitChannel.postMessage(state);
+    } catch (e) {}
+}
+window.pushKitState = pushKitState;
 function applyKitPattern(team, id) {
     const el = document.getElementById(`mbPattern${team}`);
     if (!el) return;
@@ -1935,6 +2015,11 @@ function applyKitPattern(team, id) {
 const updateTeamUI = (team, name, logoFile, color1, color2, score, score2) => {
     const isA = team === 'A';
     const masterTeam = isA ? masterTeamA : masterTeamB;
+    // Third colour (V2.9.6.1): kept on the team object, and loaded from the saved team colours when the team changes.
+    if (masterTeam.name !== name || masterTeam.color3 === undefined) {
+        const savedColors = loadTeamColors(name);
+        masterTeam.color3 = (savedColors && savedColors.color3) || '';
+    }
     masterTeam.name = name;
     masterTeam.logoFile = logoFile;
     masterTeam.color1 = color1;
@@ -1984,6 +2069,10 @@ const updateTeamUI = (team, name, logoFile, color1, color2, score, score2) => {
         boardCard.style.setProperty('--team-color', effectiveColor1);
         boardCard.style.setProperty('--team-ink', contrastColor);
         boardCard.style.setProperty('--team-color2', masterTeam.color2 || '#000000');
+        if (masterTeam.color3) boardCard.style.setProperty('--team-color3', masterTeam.color3);
+        else boardCard.style.removeProperty('--team-color3');
+        const sw3 = boardCard.querySelector('.mb-swatches .c3');
+        if (sw3) sw3.hidden = !masterTeam.color3;
         applyKitPattern(team, getKitPattern(team, masterTeam.name));
         pushPlayScore({ [`team${team}.pattern`]: getKitPattern(team, masterTeam.name), [`team${team}.bib`]: isBibActive ? '1' : '0' });
         boardCard.classList.toggle('bib-on', !!isBibActive);
@@ -1991,7 +2080,12 @@ const updateTeamUI = (team, name, logoFile, color1, color2, score, score2) => {
 
     score2El.textContent = masterTeam.score2;
 
-    if (masterTeam.logoFile) {
+    const tmLogo = getTournamentManagerLogo(masterTeam.logoFile);
+    if (tmLogo && tmLogo.src) {
+        logoEl.src = tmLogo.src;
+        logoEl.style.display = 'block';
+        initialsEl.style.display = 'none';
+    } else if (masterTeam.logoFile && !tmLogo) {
         const isRemoteLogo = /^(https?:|data:|blob:)/i.test(masterTeam.logoFile);
         if (isRemoteLogo) {
             logoEl.src = masterTeam.logoFile;
@@ -2027,17 +2121,26 @@ const updateTeamUI = (team, name, logoFile, color1, color2, score, score2) => {
     const isDirectLogoUrl = /^(https?:|data:)/i.test(String(masterTeam.logoFile || '').trim());
     const useCachedLogoFile = !!cachedLogoSrc && /^(data:|https?:)/i.test(cachedLogoSrc)
         && (isDirectLogoUrl || !!jamornzConnection || dataSourceMode === 'jamornz');
-    const logoUpdatePromise = useCachedLogoFile
+    const defaultLogoUpdate = () => useCachedLogoFile
         ? materializeLogoFile(masterTeam.logoFile, cachedLogoSrc)
             .then(path => setImage(obsLogoSource, path || masterTeam.logoFile))
         : setImage(obsLogoSource, masterTeam.logoFile);
-    pushWebLogo(obsLogoSource, masterTeam.logoFile).catch(() => {});
+    const logoUpdatePromise = !tmLogo
+        ? defaultLogoUpdate()
+        : tmLogo.path
+            ? setImage(obsLogoSource, tmLogo.path)
+            : tmLogo.src
+                ? materializeLogoFile(masterTeam.logoFile, tmLogo.src).then(path => setImage(obsLogoSource, path || ''))
+                : setImage(obsLogoSource, '');
+    pushWebLogo(obsLogoSource, tmLogo ? (tmLogo.src || '') : masterTeam.logoFile).catch(() => {});
     setSourceColor(obsColorSource1, effectiveColor1);
     setSourceColor(obsColorSource2, masterTeam.color2);
+    setSourceColor(isA ? 'Color_Team_A_3' : 'Color_Team_B_3', masterTeam.color3 || masterTeam.color2);
     setText(obsScoreSource, masterTeam.score);
     setText(obsScore2Source, masterTeam.score2);
     updateObsLabelAll();
-    saveTeamColors(masterTeam.name, masterTeam.color1, masterTeam.color2);
+    saveTeamColors(masterTeam.name, masterTeam.color1, masterTeam.color2, currentColorDivision, masterTeam.color3 || '');
+    pushKitState();
     if (window.broadcastToMobile) window.broadcastToMobile();
     return logoUpdatePromise;
 };
@@ -2070,8 +2173,8 @@ const applyMatch = () => {
         return;
     }
     if (dataSourceMode === 'tournamentManager' && lastDockMatchId && lastDockMatchId !== id) {
-        const currentScoreKey = `${masterTeamA.score}-${masterTeamB.score}-${masterTeamA.score2}-${masterTeamB.score2}`;
-        const hasScore = (masterTeamA.score > 0 || masterTeamB.score > 0 || masterTeamA.score2 > 0 || masterTeamB.score2 > 0);
+        const currentScoreKey = dockResultKey();
+        const hasScore = dockHasResult();
         const alreadySynced = syncedManagerMatches.get(lastDockMatchId) === currentScoreKey;
         if (hasScore && !alreadySynced) {
             syncScoreToTournamentManager(lastDockMatchId, true);
@@ -2083,6 +2186,9 @@ const applyMatch = () => {
     isApplyingMatch = true;
     if (elements.loadBtn) elements.loadBtn.disabled = true;
     lastDockMatchId = id;
+    if (dataSourceMode === 'tournamentManager') {
+        try { localStorage.setItem('tmLastMatchId', String(id)); } catch (e) {}
+    }
     if (jamornzConnection && matchChanged) {
         dockMatchStartedAt = new Date().toISOString();
         dockTimerStartedAt = null;
@@ -2107,6 +2213,7 @@ const applyMatch = () => {
         half = '1st';
         updateTimerDisplay();
     }
+    if (matchChanged) clearPenaltyPanelForNewMatch();
     currentLoadedMatch = match;
     currentLoadedHeaders = header;
 
@@ -2136,6 +2243,8 @@ const applyMatch = () => {
     let colorB2 = get('ColorB2') || '#000000';
     let logoAFile = get('LogoA');
     let logoBFile = get('LogoB');
+    const divisionCol = detectDivisionColumn(sheetData);
+    currentColorDivision = divisionCol !== -1 && match[divisionCol] !== undefined && match[divisionCol] !== null ? String(match[divisionCol]).trim() : '';
     const savedColorA = loadTeamColors(teamAName);
     if (savedColorA) { colorA1 = savedColorA.color1; colorA2 = savedColorA.color2; }
     const savedColorB = loadTeamColors(teamBName);
@@ -2265,8 +2374,8 @@ const changeScore2 = (team, delta) => {
 
 const resetScore = () => {
     if (dataSourceMode === 'tournamentManager' && lastDockMatchId) {
-        const currentScoreKey = `${masterTeamA.score}-${masterTeamB.score}-${masterTeamA.score2}-${masterTeamB.score2}`;
-        const hasScore = (masterTeamA.score > 0 || masterTeamB.score > 0 || masterTeamA.score2 > 0 || masterTeamB.score2 > 0);
+        const currentScoreKey = dockResultKey();
+        const hasScore = dockHasResult();
         const alreadySynced = syncedManagerMatches.get(lastDockMatchId) === currentScoreKey;
         if (hasScore && !alreadySynced) {
             syncScoreToTournamentManager(lastDockMatchId, true);
@@ -2300,8 +2409,8 @@ const fullReset = async () => {
         stopTimer();
 
         if (dataSourceMode === 'tournamentManager' && lastDockMatchId) {
-            const currentScoreKey = `${masterTeamA.score}-${masterTeamB.score}-${masterTeamA.score2}-${masterTeamB.score2}`;
-            const hasScore = (masterTeamA.score > 0 || masterTeamB.score > 0 || masterTeamA.score2 > 0 || masterTeamB.score2 > 0);
+            const currentScoreKey = dockResultKey();
+            const hasScore = dockHasResult();
             const alreadySynced = syncedManagerMatches.get(lastDockMatchId) === currentScoreKey;
             if (hasScore && !alreadySynced) {
                 syncScoreToTournamentManager(lastDockMatchId, true);
@@ -2363,8 +2472,9 @@ const updateTimerDisplay = () => {
     if (window.broadcastToMobile) window.broadcastToMobile();
 };
 
-const startTimer = () => {
+const startTimer = (opts) => {
     if (interval) return;
+    if (typeof checkYoutubeMatchBeforeStart === 'function') checkYoutubeMatchBeforeStart(!!(opts && opts.remote));
     dockTimerBaseSeconds = timer;
     dockTimerStartedAt = new Date().toISOString();
     // V2.9.2: Timer state color
@@ -3119,6 +3229,53 @@ function syncJamornzMatch(status = 'live', immediate = false) {
 window.syncJamornzMatch = syncJamornzMatch;
 
 
+// TournamentManager logos: the feed gives LogoA / LogoB as paths inside its TeamLogos folder, plus the
+// folder itself (logoRoot). Each logo is loaded once per feed load: the OBS Image source gets the real
+// file (TournamentManager on this computer) or a written copy, and the Dock preview / web logo sources
+// get a small copy. A logo that TournamentManager does not have stays empty (team initials).
+let tmLogoMap = new Map(); // feed logo value -> { path, src }
+let tmLogosLoaded = false;
+const isTournamentManagerLogoValue = (value) => {
+    const v = String(value || '').trim();
+    return !!v && !/^(https?:|data:|blob:)/i.test(v) && !/^([a-z]:[\\/]|\/)/i.test(v);
+};
+const loadTournamentManagerLogos = async (data, baseUrl) => {
+    const headers = Array.isArray(data.headers) ? data.headers : [];
+    const cols = ['LogoA', 'LogoB'].map(name => headers.indexOf(name)).filter(i => i !== -1);
+    const values = new Set();
+    (data.rows || []).forEach(row => cols.forEach(i => {
+        const v = String(row?.[i] ?? '').trim();
+        if (isTournamentManagerLogoValue(v)) values.add(v);
+    }));
+    let isLocal = false;
+    try { isLocal = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(baseUrl).hostname); } catch (e) { isLocal = false; }
+    const root = isLocal ? String(data.logoRoot || '').replace(/\\/g, '/').replace(/\/+$/, '') : '';
+    const next = new Map();
+    let missing = 0;
+    await Promise.all([...values].map(async (value) => {
+        const rel = value.replace(/\\/g, '/').replace(/^\/+/, '');
+        const url = `${baseUrl}/TeamLogos/${rel.split('/').map(encodeURIComponent).join('/')}`;
+        try {
+            const src = await logoUrlToDataUrl(url, 'no-store');
+            next.set(value, { path: root ? `${root}/${rel}` : '', src });
+        } catch (e) {
+            missing += 1;
+            console.warn('[Logo] TournamentManager logo not found:', value, e);
+        }
+    }));
+    tmLogoMap = next;
+    tmLogosLoaded = true;
+    return { found: next.size, missing };
+};
+// { path, src } for a TournamentManager logo, { missing: true } when TournamentManager has no such file
+// (and no logo with that name was added to the Dock by hand), null when the logo is not from TournamentManager.
+const getTournamentManagerLogo = (value) => {
+    if (dataSourceMode !== 'tournamentManager' || !tmLogosLoaded || !isTournamentManagerLogoValue(value)) return null;
+    const found = tmLogoMap.get(String(value).trim());
+    if (found) return found;
+    return resolveCachedLogo(value) ? null : { missing: true };
+};
+
 const fetchTournamentManagerFeed = async () => {
     const urlInput = document.getElementById('localManagerUrlInput');
     const dateSelect = document.getElementById('localManagerDateSelect');
@@ -3173,6 +3330,13 @@ const fetchTournamentManagerFeed = async () => {
         // Build sheetData: [headers, ...rows]
         sheetData = [data.headers, ...data.rows];
 
+        let logoSummary = null;
+        try {
+            logoSummary = await loadTournamentManagerLogos(data, baseUrl);
+        } catch (e) {
+            console.warn('[Logo] TournamentManager logos could not be loaded', e);
+        }
+
         // Build in-memory workbook for Display Table
         if (typeof XLSX !== 'undefined') {
             const ws = XLSX.utils.aoa_to_sheet(sheetData);
@@ -3186,20 +3350,25 @@ const fetchTournamentManagerFeed = async () => {
             statusDiv.style.background = 'rgba(16, 185, 129, 0.2)';
             statusDiv.style.border = '1px solid #10b981';
             statusDiv.style.color = '#34d399';
-            statusDiv.innerHTML = `<i class="fas fa-check-circle"></i> เชื่อมต่อสำเร็จ! โหลดตาราง ${data.rows.length} คู่`;
+            statusDiv.innerHTML = `<i class="fas fa-check-circle"></i> เชื่อมต่อสำเร็จ! โหลดตาราง ${data.rows.length} คู่${logoSummary ? ` · โลโก้ทีม ${logoSummary.found} ไฟล์${logoSummary.missing ? ` (ไม่พบ ${logoSummary.missing})` : ''}` : ''}`;
         }
 
         showToast(`เชื่อมต่อ Tournament Manager สำเร็จ (${data.rows.length} คู่)`, 'success');
 
         if (sheetData.length > 1) {
-            const firstId = sheetData[1][0];
+            // Refreshing keeps the Match ID that was set (the loaded match, then the last saved one);
+            // it starts at the first match only when that ID is not in the new data.
+            const ids = sheetData.slice(1).map(r => parseInt(r[0])).filter(n => !isNaN(n));
+            const wanted = [lastDockMatchId, parseInt(localStorage.getItem('tmLastMatchId')), parseInt(elements.matchID?.value)]
+                .find(n => !isNaN(n) && n > 0 && ids.includes(n));
+            const keepId = wanted !== undefined ? wanted : sheetData[1][0];
             if (elements.matchID) {
-                elements.matchID.value = firstId;
                 elements.matchID.min = 1;
-                elements.matchID.max = sheetData.length - 1;
+                elements.matchID.max = Math.max(...ids, sheetData.length - 1);
+                elements.matchID.value = keepId;
             }
             const pcBtn = document.getElementById('pcMatchIdBtn');
-            if (pcBtn) pcBtn.textContent = firstId;
+            if (pcBtn) pcBtn.textContent = keepId;
             applyMatch();
         }
     } catch (err) {
@@ -3214,6 +3383,45 @@ const fetchTournamentManagerFeed = async () => {
     }
 };
 window.fetchTournamentManagerFeed = fetchTournamentManagerFeed;
+
+// Penalty result to save with a match. A match decided in normal time saves only the main score (null penalty).
+// A draw saves the penalty shootout from the Dock's penalty panel; if that panel has no kicks, the Score 2 card.
+const getDockPenaltyResult = () => {
+    if (Number(masterTeamA.score) !== Number(masterTeamB.score)) return null;
+    try {
+        const frame = document.getElementById('penaltyShootoutFrame');
+        const read = frame && frame.getAttribute('src') && frame.contentWindow && frame.contentWindow.getDockShootoutResult;
+        const shootout = typeof read === 'function' ? read() : null;
+        if (shootout && shootout.kicks > 0) return { A: Number(shootout.A) || 0, B: Number(shootout.B) || 0, from: 'shootout' };
+    } catch (e) {
+        console.warn('[Penalty] shootout panel could not be read', e);
+    }
+    const a = Number(masterTeamA.score2) || 0;
+    const b = Number(masterTeamB.score2) || 0;
+    if (a > 0 || b > 0) return { A: a, B: b, from: 'score2' };
+    return null;
+};
+window.getDockPenaltyResult = getDockPenaltyResult;
+// What the Dock would save for this match. The penalty shootout counts too, so a 0-0 match decided on
+// penalties still asks to be saved before moving to another match.
+function dockResultKey() {
+    const pen = getDockPenaltyResult();
+    return `${masterTeamA.score}-${masterTeamB.score}-${pen ? pen.A + '-' + pen.B : 'x'}`;
+}
+function dockHasResult() {
+    return masterTeamA.score > 0 || masterTeamB.score > 0 || masterTeamA.score2 > 0 || masterTeamB.score2 > 0 || !!getDockPenaltyResult();
+}
+// New match: clear the penalty panel (the last match's shootout was read above, before this runs).
+function clearPenaltyPanelForNewMatch() {
+    try {
+        const frame = document.getElementById('penaltyShootoutFrame');
+        const clear = frame && frame.getAttribute('src') && frame.contentWindow && frame.contentWindow.clearShootoutsForNewMatch;
+        if (typeof clear === 'function') clear();
+    } catch (e) {
+        console.warn('[Penalty] could not clear the panel for the new match', e);
+    }
+}
+window.getDockMatchIds = () => (sheetData || []).slice(1).map(r => parseInt(r && r[0])).filter(n => !isNaN(n));
 
 async function syncScoreToTournamentManager(targetMatchId, askConfirm = false) {
     const id = targetMatchId !== undefined ? targetMatchId : parseInt(elements.matchID.value);
@@ -3236,10 +3444,13 @@ async function syncScoreToTournamentManager(targetMatchId, askConfirm = false) {
     if (rawUrl.includes(':8080')) rawUrl = rawUrl.replace(':8080', ':8765');
     const baseUrl = rawUrl || 'http://127.0.0.1:8765';
 
-    const currentKey = `${masterTeamA.score}-${masterTeamB.score}-${masterTeamA.score2}-${masterTeamB.score2}`;
+    const currentKey = dockResultKey();
+
+    const penalty = getDockPenaltyResult();
+    const penaltyText = penalty ? ` (จุดโทษ ${penalty.A}-${penalty.B})` : '';
 
     if (askConfirm) {
-        const ok = confirm(`คู่นี้ยังไม่ได้ส่งคะแนนเข้า Tournament Manager!\n\nต้องการอัปเดตคะแนน (${masterTeamA.name} ${masterTeamA.score} - ${masterTeamB.score} ${masterTeamB.name}) เข้าสู่ระบบหรือไม่?`);
+        const ok = confirm(`คู่นี้ยังไม่ได้ส่งคะแนนเข้า Tournament Manager!\n\nต้องการอัปเดตคะแนน (${masterTeamA.name} ${masterTeamA.score} - ${masterTeamB.score} ${masterTeamB.name}${penaltyText}) เข้าสู่ระบบหรือไม่?`);
         if (!ok) return false;
     }
 
@@ -3253,8 +3464,8 @@ async function syncScoreToTournamentManager(targetMatchId, askConfirm = false) {
             date: dateVal,
             scoreA: masterTeamA.score,
             scoreB: masterTeamB.score,
-            penaltyA: masterTeamA.score2,
-            penaltyB: masterTeamB.score2,
+            penaltyA: penalty ? penalty.A : null,
+            penaltyB: penalty ? penalty.B : null,
             status: 'finished'
         };
 
@@ -3270,7 +3481,7 @@ async function syncScoreToTournamentManager(targetMatchId, askConfirm = false) {
         }
 
         syncedManagerMatches.set(id, currentKey);
-        showToast(`⚡ บันทึกคะแนนคู่ที่ ${orderVal} เข้า Tournament Manager เรียบร้อย!`, 'success');
+        showToast(`⚡ บันทึกคะแนนคู่ที่ ${orderVal}${penaltyText} เข้า Tournament Manager เรียบร้อย!`, 'success');
         return true;
     } catch (err) {
         console.error('Failed to sync score to Tournament Manager:', err);
@@ -3852,6 +4063,35 @@ const confirmYoutubeTimestamp = () => {
     triggerYoutubeCooldown(button);
 };
 
+// Starting the match clock: when the YouTube button's number is not the current Match ID (this match has
+// no YouTube timestamp yet), ask before starting whether to save it now. Asked once per match.
+let youtubeStartCheckedMatchId = null;
+function checkYoutubeMatchBeforeStart(fromRemote = false) {
+    if (localStorage.getItem('youtubeAnnouncementEnabled') !== 'true') return;
+    const matchId = parseInt(elements.matchID?.value) || 0;
+    if (!matchId || youtubeStartCheckedMatchId === matchId) return;
+    youtubeStartCheckedMatchId = matchId;
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem('youtubeTimestamps') || '[]'); } catch (e) {}
+    if (list.some(item => item && Number(item.matchId) === matchId)) return;
+    const latest = getLatestYoutubeMatchId();
+    const pair = (elements.label2?.textContent || '').trim();
+    const teams = `${(masterTeamA?.name || '').trim()} VS ${(masterTeamB?.name || '').trim()}`;
+    if (fromRemote) {
+        // Started from the phone: a dialog here would wait on the PC, so only warn.
+        showToast(`⚠️ คู่ ${matchId} ยังไม่ได้บันทึก YouTube (ปุ่ม YouTube = ${latest ?? '-'})`, 'warning');
+        return;
+    }
+    const ok = confirm(
+        `⚠️ เลข YouTube (${latest ?? '-'}) ไม่ตรงกับ Match ID ปัจจุบัน (${matchId})\n\n` +
+        `คู่นี้: ${pair ? pair + ' · ' : ''}${teams}\n` +
+        `ยังไม่ได้บันทึกเวลาลง YouTube\n\n` +
+        `• [ ตกลง / OK ]: บันทึก YouTube ของคู่นี้ แล้วเริ่มเวลา\n` +
+        `• [ ยกเลิก / Cancel ]: เริ่มเวลาโดยไม่บันทึก`
+    );
+    if (ok) confirmYoutubeTimestamp();
+}
+
 const undoYoutubeTimestamp = () => {
     const list = JSON.parse(localStorage.getItem('youtubeTimestamps') || '[]');
     if (!list.length) {
@@ -4133,6 +4373,9 @@ const setupEventListeners = () => {
         const applyScoreSwap = (swapped) => {
             const panel = document.getElementById('matchBoard') || document.querySelector('.score-panel-clean');
             if (panel) panel.style.flexDirection = swapped ? 'row-reverse' : 'row';
+            // V2.9.6.1: score 2 stays on the same side as its team's main score
+            const panel2 = document.querySelector('#score2Card .score-panel-clean');
+            if (panel2 && panel2 !== panel) panel2.style.flexDirection = swapped ? 'row-reverse' : 'row';
             swapState.innerHTML = swapped
                 ? '<span style="color:#fbbf24;">สลับแล้ว</span><br><span style="color:#fde68a;">B | A</span>'
                 : '<span style="color:#94a3b8;">ปกติ</span><br><span style="color:#cbd5e1;">A | B</span>';
@@ -5819,7 +6062,7 @@ function handleMobileCommand(data) {
         case 'timer':
             // { type, val, action, name }
             if (data.action === 'playpause') {
-                if (interval) stopTimer(); else startTimer();
+                if (interval) stopTimer(); else startTimer({ remote: true });
             } else if (data.action === 'reset') {
                 // USER REQUEST: Reset to Zero, not Start Time
                 resetToZero();
@@ -5952,11 +6195,11 @@ if (!window.showToast) window.showToast = showToast;
 // Also expose switchSettingsTab so the injected tab button can switch to it.
 window.switchSettingsTab = switchSettingsTab;
 window.getSheetData = () => sheetData;
-import './volleyball_module_v2.js?v=2.9.6.0d';
+import './volleyball_module_v2.js?v=2.9.6.1';
 import './display_table_module.js?v=2.9.5.2';
-import './snooker_module.js?v=2.9.5.8-2';
+import './snooker_module.js?v=2.9.6.1';
 import './futsal_module.js?v=2.9.6.0b';
-import './dock_shell.js?v=2.9.6.0d';
+import './dock_shell.js?v=2.9.6.1e';
 
 // ── Bib Color Overrides (เสื้อเอี้ยมชั่วคราว) ──────────────────────────
 const initBibOverride = (team) => {
@@ -6135,6 +6378,11 @@ const refreshTeamSettings = () => {
     tsEl('tsTitle').textContent = `⚙️ ตั้งค่าทีม ${team}${master?.name ? ' — ' + master.name.replace(/\//g, ' ') : ''}`;
     tsEl('tsColor1').value = color1; tsEl('tsColor1Hex').textContent = color1.toUpperCase();
     tsEl('tsColor2').value = color2; tsEl('tsColor2Hex').textContent = color2.toUpperCase();
+    const color3 = master?.color3 || '';
+    if (tsEl('tsColor3')) {
+        tsEl('tsColor3').value = color3 || '#ffffff';
+        tsEl('tsColor3Hex').textContent = color3 ? color3.toUpperCase() : 'ไม่ใช้';
+    }
     tsEl('tsBibToggle').checked = bibOn;
     tsEl('tsBibColors').classList.toggle('is-on', bibOn);
     tsEl('tsBibCustom').value = bibColor;
@@ -6146,6 +6394,7 @@ const refreshTeamSettings = () => {
         const shown = card ? getComputedStyle(card).getPropertyValue('--team-color').trim() : color1;
         grid.style.setProperty('--team-color', shown || color1);
         grid.style.setProperty('--team-color2', color2);
+        if (color3) grid.style.setProperty('--team-color3', color3); else grid.style.removeProperty('--team-color3');
         const current = getKitPattern(team, master?.name);
         if (!grid.childElementCount) {
             grid.innerHTML = kitPatternList().map(([id, label]) =>
@@ -6172,6 +6421,7 @@ const closeTeamSettings = () => {
 };
 const setTeamColorFromSettings = (which, value) => {
     if (!activeTeamSettings || !/^#[0-9a-f]{6}$/i.test(value)) return;
+    if (which === 3) return setTeamColor3(activeTeamSettings, value);
     const input = tsEl(which === 1 ? `color${activeTeamSettings}` : `color${activeTeamSettings}2`);
     if (!input) return;
     input.value = value;
@@ -6190,6 +6440,16 @@ const setTeamColorFromSettings = (which, value) => {
     const grid = tsEl('tsPatternGrid');
     if (grid) grid.style.setProperty(which === 1 ? '--team-color' : '--team-color2', value);
 };
+// Third colour: '' = not used (three-colour patterns then use the secondary colour).
+function setTeamColor3(team, value) {
+    const master = team === 'A' ? masterTeamA : masterTeamB;
+    master.color3 = value || '';
+    clearTimeout(tsColorTimers[team + '3']);
+    tsColorTimers[team + '3'] = setTimeout(() => updateTeamUI(team, master.name, master.logoFile, master.color1, master.color2), 150);
+    if (tsEl('tsColor3Hex')) tsEl('tsColor3Hex').textContent = value ? value.toUpperCase() : 'ไม่ใช้';
+    const grid = tsEl('tsPatternGrid');
+    if (grid) { if (value) grid.style.setProperty('--team-color3', value); else grid.style.removeProperty('--team-color3'); }
+}
 const setBibColorFromSettings = color => {
     if (!activeTeamSettings || !/^#[0-9a-f]{6}$/i.test(color)) return;
     const picker = tsEl(`bibCustomColor${activeTeamSettings}`);
@@ -6207,6 +6467,8 @@ document.querySelectorAll('.mb-gear').forEach(btn => btn.addEventListener('click
 }));
 tsEl('tsColor1')?.addEventListener('input', e => setTeamColorFromSettings(1, e.target.value));
 tsEl('tsColor2')?.addEventListener('input', e => setTeamColorFromSettings(2, e.target.value));
+tsEl('tsColor3')?.addEventListener('input', e => setTeamColorFromSettings(3, e.target.value));
+tsEl('tsColor3Clear')?.addEventListener('click', () => { if (activeTeamSettings) setTeamColor3(activeTeamSettings, ''); });
 tsEl('tsBibToggle')?.addEventListener('change', e => {
     if (!activeTeamSettings) return;
     const toggle = tsEl(`bibOverride${activeTeamSettings}`);

@@ -1587,6 +1587,21 @@
       }
       if (nameEl) nameEl.removeAttribute('data-lang');
     }
+    // Read by the Dock when it saves a result to Tournament Manager: shootout set 1 goals and how many kicks were taken.
+    window.getDockShootoutResult = () => {
+      const d = shootoutData[0];
+      const count = list => (list || []).reduce((n, page) => n + (Array.isArray(page) ? page.length : 0), 0);
+      return { A: d.scores.A, B: d.scores.B, kicks: count(d.shots.A) + count(d.shots.B), teamA: d.teamA, teamB: d.teamB };
+    };
+    // Called by the Dock when it moves to another match, so kicks from the last match are never saved with the next one.
+    window.clearShootoutsForNewMatch = () => {
+      for (let i = 0; i < 2; i++) {
+        shootoutData[i].shots = { A: [[]], B: [[]] };
+        shootoutData[i].scores = { A: 0, B: 0 };
+        shootoutData[i].currentPage = 0;
+      }
+      renderAll();
+    };
     window.addEventListener('message', (event) => {
       const msg = event.data;
       if (!msg || msg.type !== 'dockTeams' || !msg.A || !msg.B) return;

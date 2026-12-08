@@ -12,7 +12,7 @@
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-lang="appTitle">OBSScore Control Panel V2.9.6.0</title>
+    <title data-lang="appTitle">OBSScore Control Panel V2.9.6.1</title>
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
@@ -2313,7 +2313,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="fcp_v2_assets/theme-sport.css?v=2.9.5.8">
     <!-- V2.9.6.0: Pro look + app bar / sport picker / source manager (works on top of the Sport theme) -->
-    <link rel="stylesheet" href="fcp_v2_assets/theme-pro.css?v=2.9.6.0d">
+    <link rel="stylesheet" href="fcp_v2_assets/theme-pro.css?v=2.9.6.1b">
+    <link rel="stylesheet" href="fcp_v2_assets/kit_patterns.css?v=2.9.6.1e">
     <script>
         // Themes: pro (V3, default), sport (V2.9.5.8), classic (old look)
         window.setUiTheme = function (theme) {
@@ -2368,56 +2369,12 @@
             content: ""; position: absolute; inset: 0;
             background: linear-gradient(180deg, rgba(0,0,0,0.04) 0%, rgba(0,0,0,0.30) 42%, rgba(5,9,18,0.94) 66%);
         }
-        /* Kit patterns (ลายเสื้อ) — drawn with the secondary colour over the primary colour */
-        .kit-pat { --c2: var(--team-color2, #000); }
-        .pat-solid { background: none; }
-        .pat-stripes { background: repeating-linear-gradient(90deg, var(--c2) 0 14px, transparent 14px 28px); }
-        .pat-hoops { background: repeating-linear-gradient(180deg, var(--c2) 0 12px, transparent 12px 24px); }
-        .pat-sash { background: linear-gradient(135deg, transparent 0 36%, var(--c2) 36% 54%, transparent 54%); }
-        .pat-halves { background: linear-gradient(90deg, transparent 0 50%, var(--c2) 50% 100%); }
-        .pat-centre { background: linear-gradient(90deg, transparent 0 38%, var(--c2) 38% 62%, transparent 62%); }
-        .pat-pinstripes { background: repeating-linear-gradient(90deg, var(--c2) 0 2px, transparent 2px 11px); }
-        .pat-checkered { background: conic-gradient(var(--c2) 25%, transparent 0 50%, var(--c2) 0 75%, transparent 0) 0 0 / 26px 26px; }
-        .pat-quarters { background: conic-gradient(from 0deg at 50% 50%, transparent 0 90deg, var(--c2) 90deg 180deg, transparent 180deg 270deg, var(--c2) 270deg); }
-        .pat-chevron { background:
-            linear-gradient(32deg, transparent 0 47%, var(--c2) 47% 63%, transparent 63%) left top / 50% 70% no-repeat,
-            linear-gradient(-32deg, transparent 0 47%, var(--c2) 47% 63%, transparent 63%) right top / 50% 70% no-repeat; }
-        .pat-yoke { background: linear-gradient(180deg, var(--c2) 0 20%, transparent 20%); }
-        .pat-sides { background: linear-gradient(90deg, var(--c2) 0 13%, transparent 13% 87%, var(--c2) 87%); }
-        .pat-fade { background: linear-gradient(155deg, var(--c2) 0%, transparent 62%); }
-        .pat-twinbars { background: linear-gradient(90deg, transparent 0 36%, var(--c2) 36% 45%, transparent 45% 55%, var(--c2) 55% 64%, transparent 64%); }
-        .pat-diamond { background:
-            repeating-linear-gradient(45deg, var(--c2) 0 2px, transparent 2px 15px),
-            repeating-linear-gradient(-45deg, var(--c2) 0 2px, transparent 2px 15px); }
-        .pat-zigzag { background:
-            linear-gradient(135deg, var(--c2) 25%, transparent 25%) -11px 0 / 22px 22px,
-            linear-gradient(225deg, var(--c2) 25%, transparent 25%) -11px 0 / 22px 22px,
-            linear-gradient(315deg, var(--c2) 25%, transparent 25%) 0 0 / 22px 22px,
-            linear-gradient(45deg, var(--c2) 25%, transparent 25%) 0 0 / 22px 22px; }
-        .pat-dots { background: radial-gradient(circle, var(--c2) 0 3px, transparent 3.5px) 0 0 / 14px 14px; }
-        .pat-camo { background:
-            radial-gradient(ellipse 22% 14% at 20% 30%, var(--c2) 98%, transparent 100%),
-            radial-gradient(ellipse 16% 11% at 72% 18%, var(--c2) 98%, transparent 100%),
-            radial-gradient(ellipse 24% 13% at 58% 62%, var(--c2) 98%, transparent 100%),
-            radial-gradient(ellipse 14% 12% at 16% 80%, var(--c2) 98%, transparent 100%),
-            radial-gradient(ellipse 13% 9% at 88% 78%, var(--c2) 98%, transparent 100%),
-            radial-gradient(ellipse 11% 8% at 42% 12%, var(--c2) 98%, transparent 100%); background-size: 110px 110px; }
-        .pat-pixel { background:
-            conic-gradient(var(--c2) 25%, transparent 0 50%, var(--c2) 0 75%, transparent 0) 0 0 / 10px 10px; }
-        /* V2.9.5.9: big centre bands + horizontal versions (bands sit in the upper, visible part of the card) */
-        .pat-bigcentre { background: linear-gradient(90deg, transparent 0 25%, var(--c2) 25% 75%, transparent 75%); }
-        .pat-bigtwin { background: linear-gradient(90deg, transparent 0 16%, var(--c2) 16% 42%, transparent 42% 58%, var(--c2) 58% 84%, transparent 84%); }
-        .pat-centre-h { background: linear-gradient(180deg, transparent 0 22%, var(--c2) 22% 36%, transparent 36%); }
-        .pat-bigcentre-h { background: linear-gradient(180deg, transparent 0 14%, var(--c2) 14% 44%, transparent 44%); }
-        .pat-twinbars-h { background: linear-gradient(180deg, transparent 0 16%, var(--c2) 16% 23%, transparent 23% 30%, var(--c2) 30% 37%, transparent 37%); }
-        .pat-bigtwin-h { background: linear-gradient(180deg, transparent 0 8%, var(--c2) 8% 22%, transparent 22% 30%, var(--c2) 30% 44%, transparent 44%); }
-        .pat-halves-h { background: linear-gradient(180deg, transparent 0 30%, var(--c2) 30% 100%); }
-        .pat-pinstripes-h { background: repeating-linear-gradient(180deg, var(--c2) 0 2px, transparent 2px 11px); }
-        .pat-sash-r { background: linear-gradient(45deg, transparent 0 36%, var(--c2) 36% 54%, transparent 54%); }
         .mb-swatches { position: absolute; top: 34px; right: 3px; display: flex; flex-direction: column; gap: 3px; }
         .mb-swatches i { display: block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.7); box-shadow: 0 1px 2px rgba(0,0,0,0.5); }
         .mb-swatches .c1 { background: var(--team-color); }
         .mb-swatches .c2 { background: var(--team-color2); }
+        .mb-swatches .c3 { background: var(--team-color3); }
+        .mb-swatches .c3[hidden] { display: none; }
         .mb-card .mb-logo {
             width: 84px; height: 84px; display: flex; align-items: center; justify-content: center;
             border-radius: 12px; background: rgba(0,0,0,0.18); overflow: hidden;
@@ -2620,7 +2577,7 @@
                 </div>
             </section>
         </div>
-        <div class="welcome-footer" id="fcp-welcome-version-text">Developed by JamornzMedia - Version 2.9.6.0 (อัพเดต: 12 พฤศจิกายน 2569)</div>
+        <div class="welcome-footer" id="fcp-welcome-version-text">Developed by JamornzMedia - Version 2.9.6.1 (อัพเดต: 25 พฤศจิกายน 2569)</div>
     </div>
 
     <script>
@@ -2794,7 +2751,8 @@
             </div>
             <div class="ts-row"><label for="tsColor1">สีหลัก (เสื้อ)</label><input type="color" id="tsColor1" value="#ffffff"><code id="tsColor1Hex">#FFFFFF</code></div>
             <div class="ts-row"><label for="tsColor2">สีรอง</label><input type="color" id="tsColor2" value="#000000"><code id="tsColor2Hex">#000000</code></div>
-            <div class="ts-pat-title">👕 ลายเสื้อ (ใช้สีรองเป็นลาย)</div>
+            <div class="ts-row"><label for="tsColor3">สีที่ 3</label><input type="color" id="tsColor3" value="#ffffff"><code id="tsColor3Hex">ไม่ใช้</code><button type="button" id="tsColor3Clear" class="btn-secondary" style="padding:2px 8px;font-size:.75rem;white-space:nowrap;min-height:0" title="ไม่ใช้สีที่ 3 (ลาย 3 สีจะใช้สีรองแทน)">ล้าง</button></div>
+            <div class="ts-pat-title">👕 ลายเสื้อ (ใช้สีรองเป็นลาย · ลาย "3 สี" ใช้สีที่ 3 ด้วย)</div>
             <div class="ts-pat-grid" id="tsPatternGrid"></div>
             <div class="ts-row"><label for="tsBibToggle">🎽 ใช้สีเสื้อเอี้ยม (ชั่วคราว)</label><input type="checkbox" id="tsBibToggle" style="width:20px;height:20px;cursor:pointer"></div>
             <div class="ts-bib-colors" id="tsBibColors">
@@ -3192,7 +3150,7 @@
                 <div class="mb-pattern kit-pat pat-solid" id="mbPatternA"></div>
                 <div class="mb-logo-area">
                     <button type="button" class="mb-gear" data-team="A" title="ตั้งค่าสีทีม / เสื้อเอี้ยม"><i class="fas fa-cog"></i></button>
-                    <span class="mb-bib-badge" id="mbBibBadgeA" title="กำลังใช้สีเสื้อเอี้ยม">🎽</span><span class="mb-swatches" title="สีหลัก / สีรอง"><i class="c1"></i><i class="c2"></i></span>
+                    <span class="mb-bib-badge" id="mbBibBadgeA" title="กำลังใช้สีเสื้อเอี้ยม">🎽</span><span class="mb-swatches" title="สีหลัก / สีรอง / สีที่ 3"><i class="c1"></i><i class="c2"></i><i class="c3" hidden></i></span>
                     <div class="logo-container mb-logo"><img id="logoA" src="" alt="">
                         <div class="logo-initials" id="initialsA">A</div>
                     </div>
@@ -3248,7 +3206,7 @@
                 <div class="mb-pattern kit-pat pat-solid" id="mbPatternB"></div>
                 <div class="mb-logo-area">
                     <button type="button" class="mb-gear" data-team="B" title="ตั้งค่าสีทีม / เสื้อเอี้ยม"><i class="fas fa-cog"></i></button>
-                    <span class="mb-bib-badge" id="mbBibBadgeB" title="กำลังใช้สีเสื้อเอี้ยม">🎽</span><span class="mb-swatches" title="สีหลัก / สีรอง"><i class="c1"></i><i class="c2"></i></span>
+                    <span class="mb-bib-badge" id="mbBibBadgeB" title="กำลังใช้สีเสื้อเอี้ยม">🎽</span><span class="mb-swatches" title="สีหลัก / สีรอง / สีที่ 3"><i class="c1"></i><i class="c2"></i><i class="c3" hidden></i></span>
                     <div class="logo-container mb-logo"><img id="logoB" src="" alt="">
                         <div class="logo-initials" id="initialsB">B</div>
                     </div>
@@ -3466,7 +3424,7 @@
         </div>
         <div class="footer-changelog-link" style="color: #64748b; font-size: 0.85rem; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
             <div><span data-lang="footerAppName">OBS Dock UI Scoreboard</span></div>
-            <div><span id="fcp-version-text">V2.9.6.0</span></div>
+            <div><span id="fcp-version-text">V2.9.6.1</span></div>
             <div>(อัพเดต: <span id="fcp-update-date-text">12 พฤศจิกายน 2569</span>)</div>
             <div style="margin-top: 4px; color: #94a3b8;">ติดต่อ Facebook ส่วนตัว</div>
             <div style="display: flex; align-items: center; gap: 6px;">
@@ -4781,7 +4739,7 @@
         });
     </script>
 
-    <script type="module" src="fcp_v2_assets/main.js?v=2.9.6.0e"></script>
+    <script type="module" src="fcp_v2_assets/main.js?v=2.9.6.1e"></script>
 
     <!-- V2.9.5.9: team name auto-shrink (max 2 lines) + score digit count for the big score font -->
     <script>
@@ -4860,7 +4818,7 @@
                 </div>
             </div>
             <iframe id="penaltyShootoutFrame" title="Penalty Shootout controls"
-                data-src="Penalty-Shootout/Penalty-Shootout.html?v=1.4.1"
+                data-src="Penalty-Shootout/Penalty-Shootout.html?v=1.4.2"
                 style="width:100%; flex:1; min-height:0; border:0; background:#020617;" allow="clipboard-read; clipboard-write"></iframe>
         </div>
     </div>
@@ -4948,7 +4906,11 @@
         function adjustPcMatchId(delta) {
             let el = document.getElementById('pcMatchPopupVal');
             let val = parseInt(el.innerText) || 1;
-            val += delta;
+            // Step to the next Match ID that exists in the loaded data (IDs from Tournament Manager can skip numbers).
+            const ids = (window.getDockMatchIds ? window.getDockMatchIds() : []).sort((a, b) => a - b);
+            const next = delta > 0 ? ids.find(n => n > val) : ids.slice().reverse().find(n => n < val);
+            if (ids.length && next !== undefined) val = next;
+            else if (!ids.length) val += delta;
             if (val < 1) val = 1;
             el.innerText = val;
         }
