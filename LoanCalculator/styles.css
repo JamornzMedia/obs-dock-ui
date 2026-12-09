@@ -676,6 +676,12 @@ body {
     border-color: var(--accent-cyan);
 }
 
+.due-year-buttons .btn-preset:hover, .due-year-buttons .btn-preset.active {
+    background: #CFFAFE;
+    border-color: var(--accent-cyan);
+    color: #0E7490;
+}
+
 .date-picker:disabled {
     opacity: 0.7;
     cursor: not-allowed;

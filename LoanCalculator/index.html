@@ -212,6 +212,14 @@
                         </div>
                     </div>
 
+                    <!-- DUE YEAR SELECTOR: 31 มี.ค. ปี พ.ศ. -->
+                    <div class="due-year-select mt-12">
+                        <label class="form-label">
+                            <i class="fa-solid fa-calendar-check"></i> ครบกำหนด 31 มี.ค. ปี พ.ศ.
+                        </label>
+                        <div class="preset-buttons due-year-buttons" id="dueYearButtons"></div>
+                    </div>
+
                     <!-- LIVE PERIOD DISPLAY BADGE UNDER DATES -->
                     <div class="period-info-banner mt-12" id="periodInfoBanner">
                         <i class="fa-solid fa-hourglass-half"></i>
@@ -286,6 +294,10 @@
                                 <td><i class="fa-solid fa-money-bill text-blue"></i> ยอดเงินต้นที่ต้องทำสัญญา (Principal)</td>
                                 <td class="text-right font-mono text-bold text-blue" id="tablePrincipal">฿0.00</td>
                             </tr>
+                            <tr id="tableRoundingRow">
+                                <td><i class="fa-solid fa-arrow-up-right-dots"></i> ยอดคำนวณก่อนปัดเป็นหลักพัน</td>
+                                <td class="text-right font-mono" id="tablePrincipalRaw">฿0.00</td>
+                            </tr>
                             <tr class="highlight-rate-row">
                                 <td><i class="fa-solid fa-percent text-gold"></i> อัตราดอกเบี้ยที่ใช้คำนวณ</td>
                                 <td class="text-right font-mono text-gold text-bold" id="tableRate">9.00% ต่อปี</td>
@@ -317,6 +329,10 @@
                             <tr id="tableShareRow">
                                 <td><i class="fa-solid fa-minus text-danger"></i> หักค่าหุ้น (3%)</td>
                                 <td class="text-right font-mono text-danger" id="tableShareAmount">-฿0.00</td>
+                            </tr>
+                            <tr id="tableActualNetCashRow">
+                                <td><i class="fa-solid fa-hand-holding-dollar text-cyan"></i> เงินสดที่ได้รับจริง (หลังปัดยอดสัญญา)</td>
+                                <td class="text-right font-mono text-cyan text-bold" id="tableActualNetCash">฿0.00</td>
                             </tr>
                         </tbody>
                         <tfoot>
