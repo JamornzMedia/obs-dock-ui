@@ -28,6 +28,7 @@
     let tableDailyInterest, tableDaysSub, tableTotalInterest, tableInterestDeductRow, tableInterestDeductStatus, tableShareRow, tableShareAmount, gtTitle, gtSub, gtAmount, tableDueAmount;
     let formulaRateText, formulaMainText, formulaDaysText, copySummaryBtn, printBtn, toast, toastMsg, scrollToTopBtn;
     let dueYearButtons, tableRoundingRow, tablePrincipalRaw, tableActualNetCashRow, tableActualNetCash;
+    let heroActualCash, heroActualCashAmount, heroActualCashSub;
 
     function initElements() {
         modeTabs = document.querySelectorAll('.mode-tab');
@@ -100,6 +101,9 @@
         tablePrincipalRaw = document.getElementById('tablePrincipalRaw');
         tableActualNetCashRow = document.getElementById('tableActualNetCashRow');
         tableActualNetCash = document.getElementById('tableActualNetCash');
+        heroActualCash = document.getElementById('heroActualCash');
+        heroActualCashAmount = document.getElementById('heroActualCashAmount');
+        heroActualCashSub = document.getElementById('heroActualCashSub');
     }
 
     function initApp() {
@@ -291,6 +295,10 @@
             if (displaySecondaryAmount) displaySecondaryAmount.textContent = `฿${formatNumber(actualNetCash)}`;
             if (displayDeductStatus) displayDeductStatus.textContent = `ต้องการ ฿${formatNumber(netCash)} (เกินมา ฿${formatNumber(Math.max(0, actualNetCash - netCash))})`;
 
+            if (heroActualCash) heroActualCash.style.display = '';
+            if (heroActualCashAmount) heroActualCashAmount.textContent = `฿${formatNumber(actualNetCash)}`;
+            if (heroActualCashSub) heroActualCashSub.textContent = `ต้องการ ฿${formatNumber(netCash)} · เกินมา ฿${formatNumber(Math.max(0, actualNetCash - netCash))}`;
+
             if (tableRoundingRow) tableRoundingRow.style.display = 'table-row';
             if (tablePrincipalRaw) tablePrincipalRaw.textContent = `฿${formatNumber(principalBeforeRounding)}`;
             if (tableActualNetCashRow) tableActualNetCashRow.style.display = 'table-row';
@@ -337,6 +345,7 @@
             
             if (tableRowNetCashInput) tableRowNetCashInput.style.display = 'none';
             if (tableRoundingRow) tableRoundingRow.style.display = 'none';
+            if (heroActualCash) heroActualCash.style.display = 'none'; // แบบที่ 2 ยอดหลักคือเงินสดคงเหลืออยู่แล้ว
             if (tableActualNetCashRow) tableActualNetCashRow.style.display = 'none';
             
             if (gtTitle) gtTitle.textContent = 'จำนวนเงินสดคงเหลือที่จะได้รับ';
