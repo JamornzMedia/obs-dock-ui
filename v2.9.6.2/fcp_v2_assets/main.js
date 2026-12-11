@@ -2194,7 +2194,10 @@ const applyMatch = () => {
     const id = parseInt(elements.matchID.value);
     // After a match entered by hand the Dock shows another match's score: load even the same ID as a new match.
     const matchChanged = manualMatch || (!!lastDockMatchId && lastDockMatchId !== id);
-    if (jamornzConnection && lastDockMatchId && lastDockMatchId !== id && !confirm(`ยืนยันเปลี่ยนจาก Match ID ${lastDockMatchId} เป็น ${id} และเริ่มสถานะแมตช์ใหม่?`)) {
+    // The clock is running: the match is already being played (wrong ID or wrong teams picked, or the
+    // operator forgot to stop it). Change the match data only; time, half and added time run on.
+    const keepClock = matchChanged && !!interval;
+    if (jamornzConnection && lastDockMatchId && lastDockMatchId !== id && !confirm(`ยืนยันเปลี่ยนจาก Match ID ${lastDockMatchId} เป็น ${id} ${keepClock ? '(เวลาเดินต่อ ไม่รีเซ็ต)' : 'และเริ่มสถานะแมตช์ใหม่'}?`)) {
         elements.matchID.value = lastDockMatchId;
         return;
     }
@@ -2217,18 +2220,17 @@ const applyMatch = () => {
         try { localStorage.setItem('tmLastMatchId', String(id)); } catch (e) {}
     }
     if (jamornzConnection && matchChanged) {
-        dockMatchStartedAt = new Date().toISOString();
-        dockTimerStartedAt = null;
-        dockTimerBaseSeconds = 0;
         masterTeamA.score = masterTeamB.score = 0;
         masterTeamA.score2 = masterTeamB.score2 = 0;
-        timer = 0;
-        half = '1st';
-        updateTimerDisplay();
+        if (!keepClock) {
+            dockMatchStartedAt = new Date().toISOString();
+            dockTimerStartedAt = null;
+            dockTimerBaseSeconds = 0;
+            timer = 0;
+            half = '1st';
+            updateTimerDisplay();
+        }
     } else if (dataSourceMode === 'tournamentManager' && matchChanged) {
-        dockMatchStartedAt = new Date().toISOString();
-        dockTimerStartedAt = null;
-        dockTimerBaseSeconds = 0;
         const getRowVal = key => match[header.indexOf(key)] || '';
         const sA = getRowVal('ScoreA');
         const sB = getRowVal('ScoreB');
@@ -2236,9 +2238,14 @@ const applyMatch = () => {
         masterTeamB.score = (sB !== undefined && sB !== null && String(sB).trim() !== '') ? parseInt(sB) : 0;
         masterTeamA.score2 = 0;
         masterTeamB.score2 = 0;
-        timer = 0;
-        half = '1st';
-        updateTimerDisplay();
+        if (!keepClock) {
+            dockMatchStartedAt = new Date().toISOString();
+            dockTimerStartedAt = null;
+            dockTimerBaseSeconds = 0;
+            timer = 0;
+            half = '1st';
+            updateTimerDisplay();
+        }
     }
     if (matchChanged) clearPenaltyPanelForNewMatch();
     currentLoadedMatch = match;
@@ -2293,7 +2300,9 @@ const applyMatch = () => {
     updateObsLabelAll();
     if (typeof renderLabelAllDataColumns === 'function') renderLabelAllDataColumns();
     if (jamornzConnection) syncJamornzMatch('live', true);
-    showToast(`${translations[currentLang].toastLoaded} ${id}`, 'success');
+    showToast(keepClock
+        ? (currentLang === 'th' ? `เปลี่ยนเป็น ID ${id} แล้ว เวลายังเดินต่อ ไม่รีเซ็ต` : `Changed to ID ${id}. The clock keeps running.`)
+        : `${translations[currentLang].toastLoaded} ${id}`, 'success');
     return Promise.allSettled([logoAUpdate, logoBUpdate]).finally(() => {
         isApplyingMatch = false;
         if (elements.loadBtn) elements.loadBtn.disabled = false;
