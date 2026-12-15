@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style_controls.css">
+    <link rel="stylesheet" href="style_controls.css?v=2.3.2">
 </head>
 
 <body class="dark-mode">
@@ -73,12 +73,15 @@
                 <button type="button" class="nav-tab" role="tab" data-tab="archive" aria-controls="tab-archive" title="ประวัติผลการสุ่ม / ล้างแคช (Alt+6)" aria-label="ประวัติและล้างแคช">
                     <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span class="nav-label">ประวัติ / ล้างแคช</span><span class="nav-short" aria-hidden="true">ประวัติ</span>
                 </button>
+                <button type="button" class="nav-tab" role="tab" data-tab="logos" aria-controls="tab-logos" title="โลโก้ทีม (Alt+7)" aria-label="โลโก้ทีม">
+                    <svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span class="nav-label">โลโก้ทีม</span><span class="nav-short" aria-hidden="true">โลโก้</span>
+                </button>
             </div>
             <div class="nav-foot">
                 <button type="button" class="nav-tab nav-plain" id="obs-links-btn" title="ลิงก์สำหรับใส่ใน OBS" aria-label="ลิงก์ OBS">
                     <svg class="icon" aria-hidden="true"><use href="#i-obs"/></svg><span class="nav-label">ลิงก์ OBS</span><span class="nav-short" aria-hidden="true">OBS</span>
                 </button>
-                <span class="version nav-label">v2.3.1 web</span>
+                <span class="version nav-label">v2.3.2 web</span>
             </div>
         </nav>
 
@@ -199,16 +202,11 @@
                 </div>
 
                 <div class="card">
-                    <div class="card-head">
-                        <h2>โลโก้ทีม</h2>
-                        <span class="hint">คลิกช่องโลโก้เพื่ออัปโหลดหรือเปลี่ยนรูป (ย่อเหลือ 128×128 อัตโนมัติ)</span>
-                    </div>
-                    <input type="file" id="logo-file-input" accept="image/*" hidden>
-                    <div class="table-wrap tall">
-                        <table class="data-table">
-                            <thead><tr><th class="cell-logo">โลโก้</th><th>ทีม</th><th class="cell-action">จัดการ</th></tr></thead>
-                            <tbody id="logo-list-body"></tbody>
-                        </table>
+                    <div class="row-between">
+                        <p class="hint">เพิ่ม เปลี่ยน หรือลบโลโก้ทีม ทำในแท็บโลโก้</p>
+                        <button type="button" class="btn btn-ghost" data-goto-tab="logos">
+                            <svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>จัดการโลโก้ทีม</span>
+                        </button>
                     </div>
                 </div>
             </section>
@@ -466,6 +464,36 @@
             </section>
 
             <!-- TAB 5: Settings & themes -->
+            <!-- Team logos: every saved logo, storage use, delete -->
+            <section class="tab-panel" id="tab-logos" role="tabpanel" aria-label="โลโก้ทีม" hidden>
+                <div class="card">
+                    <div class="card-head">
+                        <h2>โลโก้ทีม</h2>
+                        <span class="hint">คลิกช่องโลโก้เพื่ออัปโหลดหรือเปลี่ยนรูป (ย่อเหลือ 128×128 อัตโนมัติ)</span>
+                    </div>
+                    <input type="file" id="logo-file-input" accept="image/*" hidden>
+                    <p class="hint hint-strong" id="logo-storage-text"></p>
+                    <div class="toolbar" role="group" aria-label="เลือกโลโก้ที่จะแสดง">
+                        <button type="button" class="btn btn-sm btn-ghost logo-view" data-logo-view="current" aria-pressed="true">ทีมในวงล้อ <span class="logo-view-count">(0)</span></button>
+                        <button type="button" class="btn btn-sm btn-ghost logo-view" data-logo-view="all" aria-pressed="false">โลโก้ทั้งหมด (ใหม่สุดก่อน) <span class="logo-view-count">(0)</span></button>
+                        <button type="button" class="btn btn-sm btn-ghost logo-view" data-logo-view="unused" aria-pressed="false">ไม่ได้ใช้แล้ว <span class="logo-view-count">(0)</span></button>
+                    </div>
+                    <div class="row-between">
+                        <button type="button" class="btn btn-danger-ghost" id="logo-delete-selected" disabled>
+                            <svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>ลบที่เลือก</span>
+                        </button>
+                        <button type="button" class="btn btn-danger-ghost" id="logo-delete-all" disabled>ลบโลโก้ทั้งหมด</button>
+                    </div>
+                    <div class="table-wrap logo-table">
+                        <table class="data-table">
+                            <thead><tr><th class="cell-check"><input type="checkbox" id="logo-check-all" aria-label="เลือกโลโก้ทุกรูปในรายการนี้"></th><th class="cell-logo">โลโก้</th><th>ทีม</th><th class="cell-action">จัดการ</th></tr></thead>
+                            <tbody id="logo-list-body"></tbody>
+                        </table>
+                        <button type="button" class="btn btn-ghost btn-block" id="logo-show-more" hidden></button>
+                    </div>
+                </div>
+            </section>
+
             <section class="tab-panel" id="tab-settings" role="tabpanel" aria-label="ตั้งค่าและธีม" hidden>
                 <div class="card time-card">
                     <div class="time-head">
@@ -695,14 +723,14 @@
                     </div>
                 </div>
 
-                <p class="shortcut-hint">คีย์ลัด: Ctrl+Enter = สุ่ม / ยืนยัน · Alt+1–6 = เปลี่ยนแท็บ</p>
-                <footer>Developer JamornzMedia · Version 2.3.1 (web)</footer>
+                <p class="shortcut-hint">คีย์ลัด: Ctrl+Enter = สุ่ม / ยืนยัน · Alt+1–7 = เปลี่ยนแท็บ</p>
+                <footer>Developer JamornzMedia · Version 2.3.2 (web)</footer>
             </section>
         </main>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/obs-websocket-js@5/dist/obs-ws.min.js"></script>
-    <script src="script.js"></script>
+    <script src="script.js?v=2.3.2"></script>
 </body>
 
 </html>

@@ -311,6 +311,96 @@ document.addEventListener('DOMContentLoaded', () => {
         triggerUpdate: () => localStorage.setItem('updateGraphics', Date.now())
     };
 
+    // Team logos live in IndexedDB, which has no practical limit on how many can be saved
+    // (localStorage stops at about 5 MB for the whole site). Pages read the copy in memory:
+    // `map` is team -> picture, `order` is team names with the newest first.
+    const LogoStore = {
+        map: Object.create(null),
+        order: [],
+        rev: 0,
+        db: null,
+        local: false, // true when IndexedDB is not available: logos stay in localStorage as before
+
+        open() {
+            return new Promise((resolve, reject) => {
+                const req = indexedDB.open('randomWheelLogos', 1);
+                req.onupgradeneeded = () => req.result.createObjectStore('logos', { keyPath: 'team' });
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        },
+
+        // Runs `work` on the store and resolves only when the data is really saved
+        write(work) {
+            return new Promise((resolve, reject) => {
+                const tx = this.db.transaction('logos', 'readwrite', { durability: 'strict' });
+                tx.oncomplete = () => resolve();
+                tx.onerror = tx.onabort = () => reject(tx.error);
+                work(tx.objectStore('logos'));
+            });
+        },
+
+        // Reads every logo into memory. Logos saved by v2.3.1 and older are moved over first, and
+        // removed from localStorage only after the move is saved. Resolves true when it moved some.
+        async load() {
+            let moved = false;
+            try {
+                if (!this.db) this.db = await this.open();
+                const old = StateManager.load('teamLogos');
+                if (old) {
+                    const teams = Object.keys(old).filter(t => old[t]);
+                    const first = Date.now() - teams.length;
+                    await this.write(store => teams.forEach((team, i) => store.put({ team, src: old[team], at: first + i })));
+                    StateManager.remove('teamLogos');
+                    moved = teams.length > 0;
+                }
+                const rows = await new Promise((resolve, reject) => {
+                    const req = this.db.transaction('logos').objectStore('logos').getAll();
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+                this.local = false;
+                this.fill(rows.sort((a, b) => b.at - a.at).map(r => [r.team, r.src]));
+            } catch (e) {
+                console.warn('IndexedDB not available, logos stay in localStorage:', e);
+                this.local = true;
+                this.fill(Object.entries(StateManager.load('teamLogos') || {}).reverse());
+            }
+            return moved;
+        },
+
+        fill(entries) {
+            this.map = Object.create(null);
+            entries.forEach(([team, src]) => { this.map[team] = src; });
+            this.order = entries.map(([team]) => team);
+            this.rev++;
+        },
+
+        saveLocal(entries) { StateManager.save('teamLogos', Object.fromEntries(entries.slice().reverse())); },
+
+        async put(team, src) {
+            const entries = [[team, src], ...this.order.filter(t => t !== team).map(t => [t, this.map[t]])];
+            if (this.local) this.saveLocal(entries);
+            else await this.write(store => store.put({ team, src, at: Date.now() }));
+            this.fill(entries);
+            this.announce();
+        },
+
+        async remove(teams) {
+            const gone = new Set(teams);
+            const entries = this.order.filter(t => !gone.has(t)).map(t => [t, this.map[t]]);
+            if (this.local) this.saveLocal(entries);
+            else await this.write(store => teams.forEach(t => store.delete(t)));
+            this.fill(entries);
+            this.announce();
+        },
+
+        // Tell the other open pages (OBS sources, a second control panel) to read the logos again
+        announce() {
+            try { localStorage.setItem('logosChanged', `${Date.now()}-${100 + Math.floor(Math.random() * 900)}`); } catch (e) { /* storage full: they update on the next reload */ }
+        }
+    };
+
     // Scrolling match table: the control panel and the overlay both work out the position from the
     // same saved state { index, auto, at }, so auto-scroll keeps running when the panel is closed.
     const TourScroll = {
@@ -680,6 +770,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (e.key === 'updateGraphics') {
                     this.loadDataIntoControls();
                     this.updateButtonState();
+                } else if (e.key === 'logosChanged') {
+                    LogoStore.load().then(() => this.populateLogosUI());
                 } else if (e.key === 'drawArchive') {
                     this.renderArchive();
                 } else if (e.key === 'divisions' || e.key === 'activeDivisionId') {
@@ -2018,7 +2110,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const undoBtn = document.getElementById('undo-last-btn');
             if (undoBtn) undoBtn.addEventListener('click', () => this.undoLastPair());
 
-            // Shortcuts: Ctrl+Enter = spin / confirm, Alt+1..5 = tabs
+            // Shortcuts: Ctrl+Enter = spin / confirm, Alt+1..7 = tabs
             document.addEventListener('keydown', (e) => {
                 if (e.ctrlKey && e.key === 'Enter') {
                     e.preventDefault();
@@ -2026,7 +2118,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (pending) this.confirmWinner(); else this.handleSpinClick();
                     return;
                 }
-                if (e.altKey && /^[1-6]$/.test(e.key)) {
+                if (e.altKey && /^[1-7]$/.test(e.key)) {
                     const tab = tabs[parseInt(e.key, 10) - 1];
                     if (tab) { e.preventDefault(); this.switchTab(tab.dataset.tab); tab.focus(); }
                 }
@@ -2565,9 +2657,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         },
 
-        resetAll() {
-            if (!confirm('รีเซ็ตทั้งหมด? รายชื่อ การตั้งค่า ธีม และเงื่อนไขจะถูกลบ ย้อนกลับไม่ได้\n\n(ผลที่เก็บในแท็บประวัติยังอยู่)')) return;
+        async resetAll() {
+            if (!confirm('รีเซ็ตทั้งหมด? รายชื่อ โลโก้ การตั้งค่า ธีม และเงื่อนไขจะถูกลบ ย้อนกลับไม่ได้\n\n(ผลที่เก็บในแท็บประวัติยังอยู่)')) return;
             this.archiveCurrent('reset');
+            try { await LogoStore.remove(LogoStore.order.slice()); } catch (e) { console.warn('Could not delete logos:', e); }
             const keep = localStorage.getItem('drawArchive');
             localStorage.clear();
             if (keep) localStorage.setItem('drawArchive', keep);
@@ -2730,34 +2823,150 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         },
 
+        // ---------- Team logos ----------
+        // Logos are stored by team name and stay after the name list changes, so the list here must be
+        // able to show every saved logo, not only the teams on the wheel now.
+        logoView: 'current',
+        logoSelected: new Set(),
+        logoRows: [],
+        logoShown: 200, // rows drawn at once; a button adds more
+
+        loadLogos() { return LogoStore.map; },
+
+        // team name -> where it is used ('' = the list on the wheel now)
+        logoUsage() {
+            const used = new Map();
+            const add = (team, where) => { if (team && !used.has(team)) used.set(team, where); };
+            this.listOf('wheel2MasterNames').forEach(t => add(t, ''));
+            this.loadDivisions().forEach(d => (d.teams || []).forEach(t => add(t, `รุ่น ${d.name}`)));
+            (StateManager.load('wheelHistory') || []).forEach(h => add(h.val2, 'ผลบนจอ'));
+            ((StateManager.load('tournamentSchedule') || {}).sessions || []).forEach(s => (s.matches || []).forEach(m => {
+                add(m.team1, 'ตารางแข่ง');
+                add(m.team2, 'ตารางแข่ง');
+            }));
+            return used;
+        },
+
+        sizeText(chars) {
+            return chars >= 1024 * 1024 ? `${(chars / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(chars / 1024)} KB`;
+        },
+
         populateLogosUI() {
             const tbody = document.getElementById('logo-list-body');
             if (!tbody) return;
 
-            const teams = (StateManager.loadText('wheel2MasterNames') || '').split('\n').map(t => t.trim()).filter(Boolean);
-            const logos = StateManager.load('teamLogos') || {};
-            tbody.innerHTML = '';
+            const logos = this.loadLogos();
+            const saved = LogoStore.order; // newest first
+            const used = this.logoUsage();
+            const unused = saved.filter(t => !used.has(t));
+            const views = {
+                current: this.listOf('wheel2MasterNames'),
+                all: saved,
+                unused
+            };
+            const rows = views[this.logoView];
+            this.logoRows = rows;
 
-            if (teams.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="3" class="cell-empty">ยังไม่มีรายชื่อทีมในวงล้อ 2</td></tr>`;
-                return;
-            }
+            document.querySelectorAll('[data-logo-view]').forEach(btn => {
+                const view = btn.dataset.logoView;
+                btn.setAttribute('aria-pressed', String(view === this.logoView));
+                btn.querySelector('.logo-view-count').textContent = `(${views[view].length})`;
+            });
 
-            teams.forEach((team, i) => {
+            // Only logos that are visible now can stay ticked
+            this.logoSelected = new Set(rows.filter(t => logos[t] && this.logoSelected.has(t)));
+
+            const empty = {
+                current: 'ยังไม่มีรายชื่อทีมในวงล้อ 2',
+                all: 'ยังไม่มีโลโก้ที่เก็บไว้',
+                unused: 'ไม่มีโลโก้ค้างจากงานเก่า'
+            };
+            tbody.innerHTML = rows.length ? '' : `<tr><td colspan="4" class="cell-empty">${empty[this.logoView]}</td></tr>`;
+
+            rows.slice(0, this.logoShown).forEach((team, i) => {
                 const tr = document.createElement('tr');
                 const src = logos[team];
                 const name = Config.esc(team);
+                const where = used.has(team) ? used.get(team) : 'ไม่ได้ใช้แล้ว';
+                const note = [src ? this.sizeText(src.length) : '', where].filter(Boolean).join(' · ');
                 tr.innerHTML = `
+                    <td class="cell-check"><input type="checkbox" data-logo-check="${i}" ${src ? '' : 'disabled'} ${this.logoSelected.has(team) ? 'checked' : ''} aria-label="เลือกโลโก้ ${name}"></td>
                     <td class="cell-logo">
                         <button type="button" class="logo-slot" data-logo-upload="${i}" title="${src ? 'เปลี่ยนรูป' : 'อัปโหลดโลโก้'}" aria-label="${src ? 'เปลี่ยนโลโก้' : 'อัปโหลดโลโก้'} ${name}">
-                            ${src ? `<img src="${Config.esc(src)}" alt="">` : '<svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>'}
+                            ${src ? `<img src="${Config.esc(src)}" alt="" loading="lazy" decoding="async">` : '<svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>'}
                         </button>
                     </td>
-                    <td class="cell-strong">${name}</td>
+                    <td class="cell-strong">${name}${note ? `<span class="logo-note">${Config.esc(note)}</span>` : ''}</td>
                     <td class="cell-action">
                         <button type="button" class="btn btn-sm btn-danger-ghost" data-logo-remove="${i}" ${src ? '' : 'disabled'} aria-label="ลบโลโก้ ${name}">ลบ</button>
                     </td>`;
                 tbody.appendChild(tr);
+            });
+
+            const moreBtn = document.getElementById('logo-show-more');
+            if (moreBtn) {
+                moreBtn.hidden = rows.length <= this.logoShown;
+                moreBtn.textContent = `แสดงเพิ่ม (เหลืออีก ${rows.length - this.logoShown})`;
+            }
+            const allBtn = document.getElementById('logo-delete-all');
+            if (allBtn) allBtn.disabled = saved.length === 0;
+            this.syncLogoSelection();
+            const info = document.getElementById('logo-storage-text');
+            if (info) {
+                const size = this.sizeText(saved.reduce((sum, t) => sum + logos[t].length, 0));
+                info.textContent = `เก็บไว้ ${saved.length} รูป · ${size}` + (LogoStore.local ? '' : ' · ไม่จำกัดจำนวน');
+            }
+        },
+
+        syncLogoSelection() {
+            const logos = this.loadLogos();
+            const selectable = this.logoRows.filter(t => logos[t]).length;
+            const n = this.logoSelected.size;
+            const head = document.getElementById('logo-check-all');
+            if (head) {
+                head.disabled = selectable === 0;
+                head.checked = selectable > 0 && n === selectable;
+                head.indeterminate = n > 0 && n < selectable;
+            }
+            const btn = document.getElementById('logo-delete-selected');
+            if (btn) {
+                btn.disabled = n === 0;
+                btn.querySelector('span').textContent = n ? `ลบที่เลือก (${n})` : 'ลบที่เลือก';
+            }
+        },
+
+        async removeLogos(teams) {
+            try {
+                await LogoStore.remove(teams);
+            } catch (e) {
+                this.toast('ลบโลโก้ไม่สำเร็จ ลองใหม่อีกครั้ง', 'error');
+                return;
+            }
+            this.logoSelected.clear();
+            this.populateLogosUI();
+            this.toast(`ลบโลโก้แล้ว ${teams.length} รูป`, 'ok');
+        },
+
+        // 128x128 on white. WebP is several times smaller than PNG; browsers that cannot write WebP return PNG.
+        encodeLogo(img) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128; canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 128);
+            const ratio = Math.min(128 / img.width, 128 / img.height);
+            const w = img.width * ratio, h = img.height * ratio;
+            ctx.drawImage(img, (128 - w) / 2, (128 - h) / 2, w, h);
+            const png = canvas.toDataURL('image/png');
+            const webp = canvas.toDataURL('image/webp', 0.9);
+            return webp.startsWith('data:image/webp') && webp.length < png.length ? webp : png;
+        },
+
+        loadImage(src) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = reject;
+                img.src = src;
             });
         },
 
@@ -2765,58 +2974,79 @@ document.addEventListener('DOMContentLoaded', () => {
             const tbody = document.getElementById('logo-list-body');
             const fileInput = document.getElementById('logo-file-input');
             if (!tbody || !fileInput) return;
-            const teamAt = (i) => (StateManager.loadText('wheel2MasterNames') || '').split('\n').map(t => t.trim()).filter(Boolean)[i];
             let activeTeam = null;
+
+            document.querySelectorAll('[data-logo-view]').forEach(btn => btn.addEventListener('click', () => {
+                this.logoView = btn.dataset.logoView;
+                this.logoShown = 200;
+                this.logoSelected.clear();
+                this.populateLogosUI();
+            }));
 
             tbody.addEventListener('click', (e) => {
                 const up = e.target.closest('[data-logo-upload]');
-                if (up) { activeTeam = teamAt(parseInt(up.dataset.logoUpload, 10)); if (activeTeam) fileInput.click(); return; }
+                if (up) { activeTeam = this.logoRows[Number(up.dataset.logoUpload)]; if (activeTeam) fileInput.click(); return; }
                 const rm = e.target.closest('[data-logo-remove]');
                 if (rm) {
-                    const team = teamAt(parseInt(rm.dataset.logoRemove, 10));
-                    if (!team || !confirm(`ลบโลโก้ของทีม "${team}" ?`)) return;
-                    const logos = StateManager.load('teamLogos') || {};
-                    delete logos[team];
-                    StateManager.save('teamLogos', logos);
-                    this.populateLogosUI();
-                    StateManager.triggerUpdate();
+                    const team = this.logoRows[Number(rm.dataset.logoRemove)];
+                    if (team && confirm(`ลบโลโก้ของทีม "${team}" ?`)) this.removeLogos([team]);
                 }
             });
 
-            fileInput.addEventListener('change', () => {
+            tbody.addEventListener('change', (e) => {
+                const box = e.target.closest('[data-logo-check]');
+                if (!box) return;
+                const team = this.logoRows[Number(box.dataset.logoCheck)];
+                if (box.checked) this.logoSelected.add(team); else this.logoSelected.delete(team);
+                this.syncLogoSelection();
+            });
+
+            document.getElementById('logo-show-more').addEventListener('click', () => {
+                this.logoShown += 200;
+                this.populateLogosUI();
+            });
+
+            document.getElementById('logo-check-all').addEventListener('change', (e) => {
+                const logos = this.loadLogos();
+                this.logoSelected = new Set(e.target.checked ? this.logoRows.filter(t => logos[t]) : []);
+                tbody.querySelectorAll('[data-logo-check]:not(:disabled)').forEach(b => { b.checked = e.target.checked; });
+                this.syncLogoSelection();
+            });
+
+            document.getElementById('logo-delete-selected').addEventListener('click', () => {
+                const teams = Array.from(this.logoSelected);
+                if (teams.length && confirm(`ลบโลโก้ที่เลือก ${teams.length} รูป? ย้อนกลับไม่ได้ (รายชื่อทีมยังอยู่)`)) this.removeLogos(teams);
+            });
+
+            document.getElementById('logo-delete-all').addEventListener('click', () => {
+                const teams = LogoStore.order.slice();
+                if (teams.length && confirm(`ลบโลโก้ทั้งหมด ${teams.length} รูป รวมของทุกรุ่นและงานเก่า? ย้อนกลับไม่ได้ (รายชื่อทีมยังอยู่)`)) this.removeLogos(teams);
+            });
+
+            fileInput.addEventListener('change', async () => {
                 const file = fileInput.files[0];
                 const team = activeTeam;
                 fileInput.value = '';
                 activeTeam = null;
                 if (!file || !team) return;
-                const reader = new FileReader();
-                reader.onload = (ev) => {
-                    const img = new Image();
-                    img.onload = () => {
-                        // Same as the desktop logo manager: 128x128 PNG on white
-                        const canvas = document.createElement('canvas');
-                        canvas.width = 128; canvas.height = 128;
-                        const ctx = canvas.getContext('2d');
-                        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 128);
-                        const ratio = Math.min(128 / img.width, 128 / img.height);
-                        const w = img.width * ratio, h = img.height * ratio;
-                        ctx.drawImage(img, (128 - w) / 2, (128 - h) / 2, w, h);
-                        const logos = StateManager.load('teamLogos') || {};
-                        logos[team] = canvas.toDataURL('image/png');
-                        try {
-                            StateManager.save('teamLogos', logos);
-                        } catch (err) {
-                            this.toast('พื้นที่เก็บข้อมูลเต็ม ลบโลโก้บางทีมก่อน', 'error');
-                            return;
-                        }
-                        this.populateLogosUI();
-                        StateManager.triggerUpdate();
-                        this.toast(`บันทึกโลโก้ ${team} แล้ว`, 'ok');
-                    };
-                    img.onerror = () => this.toast('เปิดไฟล์รูปนี้ไม่ได้', 'error');
-                    img.src = ev.target.result;
-                };
-                reader.readAsDataURL(file);
+                const url = URL.createObjectURL(file);
+                let data;
+                try {
+                    data = this.encodeLogo(await this.loadImage(url));
+                } catch (err) {
+                    this.toast('เปิดไฟล์รูปนี้ไม่ได้', 'error');
+                    return;
+                } finally {
+                    URL.revokeObjectURL(url);
+                }
+                try {
+                    await LogoStore.put(team, data);
+                } catch (err) {
+                    this.toast('บันทึกโลโก้ไม่สำเร็จ พื้นที่ว่างในเครื่องอาจเต็ม', 'error');
+                    return;
+                }
+                this.populateLogosUI();
+                this.toast(`บันทึกโลโก้ ${team} แล้ว`, 'ok');
             });
         },
 
@@ -3208,8 +3438,13 @@ document.addEventListener('DOMContentLoaded', () => {
         spinTimer: null,
         logoCache: {},
 
+        // Only the teams on the wheel are drawn from this cache, so only those pictures are prepared
         preloadLogos() {
-            const logos = StateManager.load('teamLogos') || {};
+            const logos = {};
+            ['wheel2MasterNames', 'wheel2Names'].forEach(key => (StateManager.loadText(key) || '').split('\n').forEach(line => {
+                const team = line.trim();
+                if (LogoStore.map[team]) logos[team] = LogoStore.map[team];
+            }));
             Object.keys(logos).forEach(team => {
                 if (!this.logoCache[team] || this.logoCache[team].src !== logos[team]) {
                     const img = new Image();
@@ -3259,6 +3494,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     case 'hideWheelsCommand': if (page === 'Wheels Display') this.hideWheels(); break;
                     case 'showWheelsCommand': if (page === 'Wheels Display') this.showWheels(); break;
                     case 'updateGraphics': this.syncState(); break;
+                    case 'logosChanged': LogoStore.load().then(() => this.syncState()); break;
                     case 'reloadOverlaysCommand': {
                         // "ล้างแคช" from the control panel: reload this overlay (keeps ?view=…)
                         const url = new URL(window.location.href);
@@ -3622,7 +3858,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const logoContainer = document.getElementById('winner-logo-container');
                 const logoImg = document.getElementById('winner-logo-img');
                 if (logoContainer && logoImg) {
-                    const logos = StateManager.load('teamLogos') || {};
+                    const logos = LogoStore.map;
                     const logoSrc = logos[winnerData.val2];
                     if (logoSrc) {
                         logoImg.src = logoSrc;
@@ -3655,7 +3891,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 groups[prefix].push({ slotName: name1, pairedName: pairedResults.get(name1) || '...' });
             });
 
-            const logos = StateManager.load('teamLogos') || {};
+            const logos = LogoStore.map;
 
             Object.keys(groups).sort().forEach(key => {
                 const groupCard = document.createElement('div');
@@ -3712,7 +3948,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!container) return;
             // Every storage change lands here: rebuild only when the table or its look changed,
             // so a running scroll animation is not cut off
-            const signature = ['tournamentSchedule', 'wheelSettings', 'teamLogos'].map(k => localStorage.getItem(k) || '').join('\n');
+            const signature = ['tournamentSchedule', 'wheelSettings'].map(k => localStorage.getItem(k) || '').join('\n') + '\n' + LogoStore.rev;
             if (signature === this.tourSignature) { this.updateTourScroll(); return; }
             this.tourSignature = signature;
             container.innerHTML = '';
@@ -3726,7 +3962,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             const settings = StateManager.load('wheelSettings') || {};
-            const logos = StateManager.load('teamLogos') || {};
+            const logos = LogoStore.map;
             const useTime = scheduleData.useTime !== false;
 
             if (scheduleData.name || scheduleData.desc) {
@@ -4147,7 +4383,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     location: cachedLoc.province,
                     gps: cachedLoc.gps,
                     usage_minutes: 1,
-                    version: '2.3.1'
+                    version: '2.3.2'
                 };
 
                 fetch('https://jamornz.com/api/check_auth.php', {
@@ -4160,10 +4396,14 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // --- MAIN ROUTER ---
+    // OBS sources still running the previous version cannot see moved logos: reload them once
+    const reloadOldPages = (moved) => { if (moved) localStorage.setItem('reloadOverlaysCommand', Date.now()); };
     if (page === 'Control Panel') {
         ControlsManager.init();
         LoginManager.init();
+        LogoStore.load().then(moved => { ControlsManager.populateLogosUI(); reloadOldPages(moved); });
     } else if (['Wheels Display', 'Grouping Display', 'Winner Display', 'Tournament Display'].includes(page)) {
         GraphicsManager.init();
+        LogoStore.load().then(moved => { GraphicsManager.syncState(); reloadOldPages(moved); });
     }
 });

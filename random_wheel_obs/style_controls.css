@@ -415,6 +415,10 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 
 /* ---------- Logo manager inside the page ---------- */
 .table-wrap.tall { max-height: 420px; }
+.cell-check { width: 38px; text-align: center !important; }
+.logo-table { max-height: max(420px, 60vh); }
+.logo-note { display: block; font-size: 12px; font-weight: 500; color: var(--text-3); }
+.logo-view[aria-pressed="true"] { background: #1e3a8a; border-color: #3b5bdb; color: #ffffff; }
 .logo-slot {
     width: 40px; height: 40px; padding: 0; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
@@ -503,7 +507,7 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
         border-right: none; border-bottom: 1px solid var(--border);
     }
     .brand, .nav-label, .version { display: none; }
-    .nav-tabs { flex-direction: row; flex: 5; gap: 2px; }
+    .nav-tabs { flex-direction: row; flex: 7; gap: 2px; }
     .nav-foot { flex-direction: row; flex: 1; margin-top: 0; }
     .nav-tab {
         flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 4px 2px;
