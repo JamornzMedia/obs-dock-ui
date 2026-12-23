@@ -1,7 +1,8 @@
 // fcp_v2_assets/main.js
 
-import { VERSION, UPDATE_DATE } from './version.js?v=2.9.6.1e';
-import { translations } from './languages.js?v=2.9.6.1e';
+import { VERSION, UPDATE_DATE } from './version.js?v=2.9.6.3';
+import { translations } from './languages.js?v=2.9.6.3';
+import { createTeamLibrary, LOGO_PREFIX, teamKey } from './team_library.js?v=2.9.6.2';
 import { startUsageTracking, updateRankDisplay, getUsageData, getRank, formatUsageTime, fetchFirebaseUserData } from './usage-tracker.js';
 
 // Update version text elements as early as possible
@@ -115,6 +116,22 @@ const thaiProvinces = [
 
 let masterTeamA = createDefaultTeam('A');
 let masterTeamB = createDefaultTeam('B');
+
+// V2.9.6.2: teams entered by hand (team_library.js).
+const isDefaultTeamName = name => Object.values(translations).some(l => [l.teamA, l.teamB].some(d => teamKey(d) === teamKey(name)));
+const isLibraryLogo = value => String(value || '').startsWith(LOGO_PREFIX);
+const teamLibrary = createTeamLibrary({
+    lang: () => currentLang,
+    toast: (msg, type) => showToast(msg, type),
+    isDefaultName: isDefaultTeamName,
+    initials: name => getTeamInitials(name),
+    logoSrc: file => !file || isLibraryLogo(file) ? ''
+        : resolveCachedLogo(file) || `file:///${logoFolderPath}/${file}${/\.(png|jpe?g|gif|webp)$/i.test(file) ? '' : '.png'}`,
+    onPick: (team, record) => pickLibraryTeam(team, record),
+});
+// true = another team was put in by hand over a match from jamornz.com / Tournament Manager. The score on
+// the Dock then no longer belongs to that match, so nothing is sent back until a match is loaded again.
+let manualMatch = false;
 
 const TEAM_COLORS_KEY = 'teamColorMemory';
 const VISIBILITY_KEY = 'cardVisibility';
@@ -1560,6 +1577,7 @@ const resolveCachedLogo = (value) => {
     if (!value) return '';
     const rawKey = String(value).trim();
     if (/^(https?:|data:)/i.test(rawKey)) return rawKey;
+    if (isLibraryLogo(rawKey)) return teamLibrary.logo(rawKey);
     const upperKey = rawKey.toUpperCase();
     const lowerKey = rawKey.toLowerCase();
     const logoNameClean = lowerKey.replace(/\s/g, '').replace(/\.(png|jpe?g|gif|webp)$/i, '');
@@ -1978,6 +1996,7 @@ function setKitPattern(team, name, id) {
         localStorage.setItem('teamKitPatterns', JSON.stringify(map));
     } catch (e) {}
     applyKitPattern(team, id);
+    followLibraryTeam(team === 'A' ? masterTeamA : masterTeamB);
     if (window.pushPlayScore) window.pushPlayScore({ [`team${team}.pattern`]: id });
     pushKitState();
 }
@@ -2125,8 +2144,13 @@ const updateTeamUI = (team, name, logoFile, color1, color2, score, score2) => {
         ? materializeLogoFile(masterTeam.logoFile, cachedLogoSrc)
             .then(path => setImage(obsLogoSource, path || masterTeam.logoFile))
         : setImage(obsLogoSource, masterTeam.logoFile);
+    // A hand-picked logo: skip it if another logo was chosen while the file was being written.
+    const libraryLogoUpdate = () => materializeLogoFile(logoFile, cachedLogoSrc).then(path => {
+        if ((isA ? masterTeamA : masterTeamB).logoFile !== logoFile) return false;
+        return setImage(obsLogoSource, path || '');
+    });
     const logoUpdatePromise = !tmLogo
-        ? defaultLogoUpdate()
+        ? (isLibraryLogo(logoFile) ? libraryLogoUpdate() : defaultLogoUpdate())
         : tmLogo.path
             ? setImage(obsLogoSource, tmLogo.path)
             : tmLogo.src
@@ -2140,6 +2164,7 @@ const updateTeamUI = (team, name, logoFile, color1, color2, score, score2) => {
     setText(obsScore2Source, masterTeam.score2);
     updateObsLabelAll();
     saveTeamColors(masterTeam.name, masterTeam.color1, masterTeam.color2, currentColorDivision, masterTeam.color3 || '');
+    followLibraryTeam(masterTeam);
     pushKitState();
     if (window.broadcastToMobile) window.broadcastToMobile();
     return logoUpdatePromise;
@@ -2167,11 +2192,17 @@ const applyMatch = () => {
 
     if (!sheetData.length) return showToast(translations[currentLang].toastLoadFileFirst, 'error');
     const id = parseInt(elements.matchID.value);
-    const matchChanged = !!lastDockMatchId && lastDockMatchId !== id;
-    if (jamornzConnection && lastDockMatchId && lastDockMatchId !== id && !confirm(`ยืนยันเปลี่ยนจาก Match ID ${lastDockMatchId} เป็น ${id} และเริ่มสถานะแมตช์ใหม่?`)) {
+    // After a match entered by hand the Dock shows another match's score: load even the same ID as a new match.
+    const matchChanged = manualMatch || (!!lastDockMatchId && lastDockMatchId !== id);
+    // The clock is running: the match is already being played (wrong ID or wrong teams picked, or the
+    // operator forgot to stop it). Change the match data only; time, half and added time run on.
+    const keepClock = matchChanged && !!interval;
+    if (jamornzConnection && lastDockMatchId && lastDockMatchId !== id && !confirm(`ยืนยันเปลี่ยนจาก Match ID ${lastDockMatchId} เป็น ${id} ${keepClock ? '(เวลาเดินต่อ ไม่รีเซ็ต)' : 'และเริ่มสถานะแมตช์ใหม่'}?`)) {
         elements.matchID.value = lastDockMatchId;
         return;
     }
+    // Website tournament: the match that is left behind is over. Its score is read now, before the next one is loaded.
+    if (jamornzConnection && lastDockMatchId && lastDockMatchId !== id && (dockHasResult() || interval)) syncJamornzMatch(dockHasResult() ? 'done' : 'pending', true, lastDockMatchId);
     if (dataSourceMode === 'tournamentManager' && lastDockMatchId && lastDockMatchId !== id) {
         const currentScoreKey = dockResultKey();
         const hasScore = dockHasResult();
@@ -2186,22 +2217,22 @@ const applyMatch = () => {
     isApplyingMatch = true;
     if (elements.loadBtn) elements.loadBtn.disabled = true;
     lastDockMatchId = id;
+    setManualMatch(false);
     if (dataSourceMode === 'tournamentManager') {
         try { localStorage.setItem('tmLastMatchId', String(id)); } catch (e) {}
     }
     if (jamornzConnection && matchChanged) {
-        dockMatchStartedAt = new Date().toISOString();
-        dockTimerStartedAt = null;
-        dockTimerBaseSeconds = 0;
         masterTeamA.score = masterTeamB.score = 0;
         masterTeamA.score2 = masterTeamB.score2 = 0;
-        timer = 0;
-        half = '1st';
-        updateTimerDisplay();
+        if (!keepClock) {
+            dockMatchStartedAt = new Date().toISOString();
+            dockTimerStartedAt = null;
+            dockTimerBaseSeconds = 0;
+            timer = 0;
+            half = '1st';
+            updateTimerDisplay();
+        }
     } else if (dataSourceMode === 'tournamentManager' && matchChanged) {
-        dockMatchStartedAt = new Date().toISOString();
-        dockTimerStartedAt = null;
-        dockTimerBaseSeconds = 0;
         const getRowVal = key => match[header.indexOf(key)] || '';
         const sA = getRowVal('ScoreA');
         const sB = getRowVal('ScoreB');
@@ -2209,9 +2240,14 @@ const applyMatch = () => {
         masterTeamB.score = (sB !== undefined && sB !== null && String(sB).trim() !== '') ? parseInt(sB) : 0;
         masterTeamA.score2 = 0;
         masterTeamB.score2 = 0;
-        timer = 0;
-        half = '1st';
-        updateTimerDisplay();
+        if (!keepClock) {
+            dockMatchStartedAt = new Date().toISOString();
+            dockTimerStartedAt = null;
+            dockTimerBaseSeconds = 0;
+            timer = 0;
+            half = '1st';
+            updateTimerDisplay();
+        }
     }
     if (matchChanged) clearPenaltyPanelForNewMatch();
     currentLoadedMatch = match;
@@ -2265,8 +2301,11 @@ const applyMatch = () => {
     setText('label_5', elements.label5.textContent);
     updateObsLabelAll();
     if (typeof renderLabelAllDataColumns === 'function') renderLabelAllDataColumns();
-    if (jamornzConnection) syncJamornzMatch('live', true);
-    showToast(`${translations[currentLang].toastLoaded} ${id}`, 'success');
+    jamornzDoneKey = ''; // loaded again on purpose
+    if (jamornzConnection && interval) syncJamornzMatch('live', true); // loaded is not started: the clock or a score starts it
+    showToast(keepClock
+        ? (currentLang === 'th' ? `เปลี่ยนเป็น ID ${id} แล้ว เวลายังเดินต่อ ไม่รีเซ็ต` : `Changed to ID ${id}. The clock keeps running.`)
+        : `${translations[currentLang].toastLoaded} ${id}`, 'success');
     return Promise.allSettled([logoAUpdate, logoBUpdate]).finally(() => {
         isApplyingMatch = false;
         if (elements.loadBtn) elements.loadBtn.disabled = false;
@@ -2481,7 +2520,6 @@ const startTimer = (opts) => {
     elements.timerText.classList.add('timer-running');
     elements.timerText.classList.remove('timer-paused');
     updateTimerDisplay(); // Update immediately
-    syncJamornzMatch('live', true);
     interval = setInterval(() => {
         let counted = false;
         if (isCountdown) {
@@ -2497,6 +2535,7 @@ const startTimer = (opts) => {
         updateTimerDisplay();
         if (counted) runCountdownActions(timer);
     }, 1000);
+    syncJamornzMatch('live', true); // after the clock is set, or it is sent as standing still
 };
 
 const stopTimer = () => {
@@ -3198,35 +3237,112 @@ const fetchJamornzTournament = async () => {
 };
 window.fetchJamornzTournament = fetchJamornzTournament;
 
-function syncJamornzMatch(status = 'live', immediate = false) {
-    if (!jamornzConnection || !elements.matchID) return;
+let jamornzDoneKey = ''; // "id:result" already saved as finished: the clock stopping afterwards must not reopen it
+function syncJamornzMatch(status = 'live', immediate = false, matchId = parseInt(elements.matchID?.value)) {
+    if (!jamornzConnection || !matchId || manualMatch) return Promise.resolve(false);
+    const penalty = getDockPenaltyResult();
+    const key = `${matchId}:${dockResultKey()}`;
+    if (status === 'done') jamornzDoneKey = key;
+    else if (jamornzDoneKey === key && !interval) return Promise.resolve(false);
+    else if (jamornzDoneKey.startsWith(`${matchId}:`) && !dockHasResult()) return Promise.resolve(false); // confirmed, then the Dock was reset for the next match: keep the saved result
+    const score1 = masterTeamA.score, score2 = masterTeamB.score; // a finished match is sent with its own score, not the next one's
     const send = async () => {
+        const live = status === 'live';
         const header = sheetData[0] || [];
-        const match = sheetData.slice(1).find(row => parseInt(row[0]) === parseInt(elements.matchID.value));
+        const match = sheetData.slice(1).find(row => parseInt(row[0]) === matchId);
         const get = key => match ? match[header.indexOf(key)] : '';
         const field = parseInt(String(get('label3') || 'สนามที่ 1').match(/\d+/)?.[0] || '1');
         try {
             const response = await fetch('https://jamornz.com/api/tournament.php?action=dock_update', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...jamornzConnection, matchId: parseInt(elements.matchID.value), score1: masterTeamA.score, score2: masterTeamB.score,
-                    penalty1: masterTeamA.score2, penalty2: masterTeamB.score2, shirtColor1: masterTeamA.color1, shirtColor2: masterTeamB.color1,
+                body: JSON.stringify({ ...jamornzConnection, matchId, score1: live ? masterTeamA.score : score1, score2: live ? masterTeamB.score : score2,
+                    penalty1: penalty ? penalty.A : null, penalty2: penalty ? penalty.B : null, shirtColor1: masterTeamA.color1, shirtColor2: masterTeamB.color1,
                     half, field, status, startedAt: dockMatchStartedAt || (dockMatchStartedAt = new Date().toISOString()),
                     timerStartedAt: dockTimerStartedAt, timerBaseSeconds: interval ? dockTimerBaseSeconds : timer,
-                    timerRunning: Boolean(interval), isCountdown })
+                    timerRunning: live && Boolean(interval), isCountdown })
             });
             if (!response.ok) {
                 const result = await response.json().catch(() => ({}));
                 throw new Error(result.message || `ส่งข้อมูลกลับไม่สำเร็จ (${response.status})`);
             }
+            return true;
         } catch (error) {
             console.error('Jamornz sync failed', error);
             setJamornzConnectionStatus(`<i class="fas fa-exclamation-triangle"></i> การเชื่อมต่อมีปัญหา: ${error.message}`, 'error');
+            if (status === 'done') jamornzDoneKey = '';
+            return false;
         }
     };
     clearTimeout(dockSyncTimer);
-    if (immediate) send(); else dockSyncTimer = setTimeout(send, 450);
+    if (immediate) return send();
+    dockSyncTimer = setTimeout(send, 450);
+    return Promise.resolve(true);
 }
 window.syncJamornzMatch = syncJamornzMatch;
+
+// The "ยืนยันคะแนน" button with a website tournament: save this match as finished.
+async function finishJamornzMatch() {
+    if (!jamornzConnection || manualMatch) return showToast('เชื่อมต่อเว็บและโหลดคู่จากตารางก่อน', 'error');
+    const penalty = getDockPenaltyResult();
+    const ok = await syncJamornzMatch('done', true, lastDockMatchId || undefined);
+    showToast(ok ? `บันทึกผล ${masterTeamA.score}-${masterTeamB.score}${penalty ? ` (จุดโทษ ${penalty.A}-${penalty.B})` : ''} ขึ้นเว็บแล้ว` : 'บันทึกผลขึ้นเว็บไม่สำเร็จ', ok ? 'success' : 'error');
+}
+
+// ---------- TournamentManager: the match on air ----------
+// Score, penalties, half and clock go to TournamentManager on this computer while the match is played; it shows
+// them and passes them on to jamornz.com. Something is sent only when it changes. A running clock is sent once,
+// with the second it shows; the receiver counts on by itself. Every 30 s a hello says the Dock is still open.
+// The result itself is still saved only by "ยืนยันคะแนน" (syncScoreToTournamentManager).
+let tmLiveKey = '', tmLiveClock = null, tmLiveAt = 0, tmLiveBusy = false, tmLiveWait = 0;
+const tmLiveState = () => {
+    if (dataSourceMode !== 'tournamentManager' || !lastDockMatchId || !sheetData.length || isApplyingMatch) return null;
+    const header = sheetData[0] || [];
+    const row = sheetData.slice(1).find(r => parseInt(r[0]) === lastDockMatchId);
+    const uid = row && row[header.indexOf('MatchUID')];
+    if (!uid) return null;
+    const saved = syncedManagerMatches.get(lastDockMatchId) === dockResultKey() && !interval;
+    const started = !!interval || (isCountdown ? timer !== countdownStartTime && timer > 0 : timer > 0) || half !== (getHalvesArray()[0] || '1st') || dockHasResult();
+    const penalty = getDockPenaltyResult();
+    return {
+        id: lastDockMatchId, unique_id: uid, field: row[header.indexOf('MatchField')] || '', on: !manualMatch && started && !saved,
+        scoreA: masterTeamA.score, scoreB: masterTeamB.score, penaltyA: penalty ? penalty.A : null, penaltyB: penalty ? penalty.B : null,
+        half, colorA: masterTeamA.color1, colorB: masterTeamB.color1, clock: { run: !!interval, sec: timer, down: !!isCountdown }
+    };
+};
+const tmLiveTick = async () => {
+    const now = Date.now();
+    if (tmLiveBusy || now < tmLiveWait) return;
+    const state = tmLiveState();
+    if (!state) return;
+    const { clock, ...rest } = state;
+    const key = JSON.stringify({ ...rest, run: clock.run, down: clock.down, sec: clock.run ? null : clock.sec });
+    const expected = tmLiveClock ? tmLiveClock.sec + (clock.run ? (clock.down ? -1 : 1) * Math.round((now - tmLiveAt) / 1000) : 0) : null;
+    const moved = clock.run && (expected === null || Math.abs(expected - clock.sec) > 2);
+    if (key === tmLiveKey && !moved && (!state.on || now - tmLiveAt < 30000)) return;
+    if (!state.on && !tmLiveKey) { tmLiveKey = key; return; } // nothing was on air and nothing is
+    tmLiveBusy = true;
+    try {
+        const url = (document.getElementById('localManagerUrlInput')?.value || localStorage.getItem('localManagerUrl') || 'http://127.0.0.1:8765').trim().replace(/\/+$/, '').replace(':8080', ':8765');
+        const res = await fetch(`${url}/api/live`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state), signal: AbortSignal.timeout(4000) });
+        if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+        tmLiveKey = key; tmLiveClock = clock; tmLiveAt = now;
+        tmLiveWait = res.status === 404 ? now + 60000 : 0; // an older TournamentManager, or another tournament is open there
+    } catch (e) {
+        tmLiveWait = Date.now() + 5000; // TournamentManager is closed: try again quietly
+    } finally {
+        tmLiveBusy = false;
+    }
+};
+setInterval(tmLiveTick, 700);
+
+// The same for a tournament kept on the website: undo, reset, penalties and the half also reach it, not only the + and - buttons.
+let jzSeen = '';
+setInterval(() => {
+    if (!jamornzConnection || dataSourceMode !== 'jamornz' || manualMatch || !lastDockMatchId || isApplyingMatch) return;
+    const now = `${lastDockMatchId}:${dockResultKey()}:${half}`, same = now === jzSeen, sameMatch = jzSeen.startsWith(`${lastDockMatchId}:`);
+    jzSeen = now;
+    if (!same && sameMatch) syncJamornzMatch('live');
+}, 700);
 
 
 // TournamentManager logos: the feed gives LogoA / LogoB as paths inside its TeamLogos folder, plus the
@@ -3273,7 +3389,7 @@ const getTournamentManagerLogo = (value) => {
     if (dataSourceMode !== 'tournamentManager' || !tmLogosLoaded || !isTournamentManagerLogoValue(value)) return null;
     const found = tmLogoMap.get(String(value).trim());
     if (found) return found;
-    return resolveCachedLogo(value) ? null : { missing: true };
+    return resolveCachedLogo(value) || isLibraryLogo(value) || teamLibrary.usesFile(value) ? null : { missing: true };
 };
 
 const fetchTournamentManagerFeed = async () => {
@@ -3409,6 +3525,7 @@ function dockResultKey() {
     return `${masterTeamA.score}-${masterTeamB.score}-${pen ? pen.A + '-' + pen.B : 'x'}`;
 }
 function dockHasResult() {
+    if (manualMatch) return false; // this score is not the loaded match's
     return masterTeamA.score > 0 || masterTeamB.score > 0 || masterTeamA.score2 > 0 || masterTeamB.score2 > 0 || !!getDockPenaltyResult();
 }
 // New match: clear the penalty panel (the last match's shootout was read above, before this runs).
@@ -3426,6 +3543,10 @@ window.getDockMatchIds = () => (sheetData || []).slice(1).map(r => parseInt(r &&
 async function syncScoreToTournamentManager(targetMatchId, askConfirm = false) {
     const id = targetMatchId !== undefined ? targetMatchId : parseInt(elements.matchID.value);
     if (!id || !sheetData.length) return false;
+    if (manualMatch) {
+        showToast('คู่นี้กรอกทีมเอง จึงไม่ส่งคะแนน กด "โหลด" คู่จากตารางก่อน', 'error');
+        return false;
+    }
 
     const header = sheetData[0] || [];
     const matchRow = sheetData.slice(1).find(r => parseInt(r[0]) === id);
@@ -3519,7 +3640,7 @@ const setDataSourceMode = (mode) => {
     if (tournamentManagerSettings) tournamentManagerSettings.style.display = isTournamentManager ? 'block' : 'none';
     // "Confirm score" only applies to Tournament Manager (Local).
     const syncScoreButton = document.getElementById('syncScoreBtn');
-    if (syncScoreButton) syncScoreButton.style.display = isTournamentManager ? 'inline-flex' : 'none';
+    if (syncScoreButton) syncScoreButton.style.display = isTournamentManager || isJamornz ? 'inline-flex' : 'none';
     if (excelSettings) excelSettings.style.display = (isGSheet || isJamornz || isTournamentManager) ? 'none' : 'block';
 
     const trans = translations[currentLang];
@@ -4120,6 +4241,124 @@ window.insertYoutubeTag = tag => {
     input.selectionStart = input.selectionEnd = start + tag.length;
 };
 
+// --- V2.9.6.2: teams entered by hand -----------------------------------------------------------
+const teamOf = team => (team === 'A' ? masterTeamA : masterTeamB);
+const teamLook = m => ({ color1: m.color1, color2: m.color2, color3: m.color3 || '', pattern: getKitPattern('', m.name) });
+function followLibraryTeam(m) {
+    if (m && m.name) teamLibrary.follow(m.name, teamLook(m));
+}
+// The logo as the library keeps it: a copy of the image when the Dock has one (a Tournament Manager or
+// jamornz.com logo must still work with another Data Source), otherwise the file name in the logo folder.
+const libraryLogoValue = (value) => {
+    if (!value || isLibraryLogo(value)) return value || '';
+    const tm = getTournamentManagerLogo(value);
+    if (tm) return tm.src ? teamLibrary.addLogo(tm.src) : '';
+    const cached = resolveCachedLogo(value);
+    return /^data:/i.test(cached) ? teamLibrary.addLogo(cached) : value;
+};
+const saveToLibrary = (team) => {
+    const m = teamOf(team);
+    teamLibrary.save({ name: m.name, logoFile: libraryLogoValue(m.logoFile), ...teamLook(m) });
+};
+// From the phone: the previous saved team's logo is still on the card, so it is not saved for the new name.
+const saveMobileTeam = (team, previous) => {
+    const m = teamOf(team);
+    if (!m.name) return;
+    const known = teamLibrary.get(m.name);
+    const logoFile = known ? known.logoFile : previous ? '' : libraryLogoValue(m.logoFile);
+    teamLibrary.save({ name: m.name, logoFile, ...teamLook(m) });
+};
+function setManualMatch(on) {
+    manualMatch = on;
+    document.getElementById('mbManualNote')?.classList.toggle('is-on', on);
+}
+// Putting a different team on the card while scores are being sent to a tournament: ask first.
+const confirmTeamChange = async () => {
+    const source = jamornzConnection ? 'jamornz.com'
+        : dataSourceMode === 'tournamentManager' && lastDockMatchId && sheetData.length ? 'Tournament Manager' : '';
+    if (!source || manualMatch) return true;
+    const th = currentLang === 'th';
+    const choice = await teamLibrary.ask(
+        th ? `คู่นี้เชื่อมกับ ${source}` : `This match is linked to ${source}`,
+        th ? `เปลี่ยนทีมแล้ว คะแนนจะไม่ถูกส่งไปที่ ${source} จนกว่าจะโหลดคู่จากตารางอีกครั้ง ถ้าคู่เดิมยังไม่ได้บันทึกคะแนน ให้ยกเลิกแล้วบันทึกก่อน`
+            : `After changing the team, scores are not sent to ${source} until you load a match again. If this match's score is not saved yet, cancel and save it first.`,
+        [{ value: 'manual', label: th ? 'เปลี่ยนทีม และหยุดส่งคะแนน' : 'Change team and stop sending' },
+         { value: 'linked', label: th ? 'ยังเป็นคู่เดิม ส่งคะแนนต่อ' : 'Same match, keep sending' }]);
+    if (!choice) return false;
+    if (choice === 'manual') {
+        clearTimeout(dockSyncTimer);
+        setManualMatch(true);
+    }
+    return true;
+};
+const showTeam = (team, t) => {
+    const m = teamOf(team);
+    if (t.pattern) setKitPattern(team, t.name, t.pattern);
+    saveTeamColors(t.name, t.color1, t.color2, currentColorDivision, t.color3 || '');
+    m.color3 = t.color3 || ''; // updateTeamUI reloads it from the saved colours only when the name changes
+    m.name = t.name;
+    updateTeamUI(team, t.name, t.logoFile, t.color1, t.color2);
+};
+async function pickLibraryTeam(team, record) {
+    if (!await confirmTeamChange()) return;
+    showTeam(team, record);
+    saveToLibrary(team);
+}
+const applyTypedName = async (team, name) => {
+    await teamLibrary.ready;
+    const m = teamOf(team);
+    const before = teamLibrary.get(m.name);
+    const known = teamLibrary.get(name);
+    if (known && known !== before) return pickLibraryTeam(team, { ...known, name });
+    let isNew = !!before && isDefaultTeamName(name);
+    // The card shows a saved team: is this a spelling fix, or the next team?
+    if (before && !known && !isNew) {
+        const th = currentLang === 'th';
+        const choice = await teamLibrary.ask(
+            `${before.name.replace(/\//g, ' ')} → ${name.replace(/\//g, ' ')}`,
+            th ? 'ชื่อนี้เป็นทีมใหม่ หรือแก้ชื่อทีมเดิม?' : 'Is this a new team, or a new name for the same team?',
+            [{ value: 'new', label: th ? 'ทีมใหม่ (เริ่มโลโก้และสีใหม่)' : 'New team (new logo and colours)' },
+             { value: 'rename', label: th ? 'แก้ชื่อทีมเดิม (โลโก้และสีเดิม)' : 'Same team (keep logo and colours)' }]);
+        if (!choice) return;
+        isNew = choice === 'new';
+    }
+    if (isNew) {
+        if (!await confirmTeamChange()) return;
+        const colors = loadTeamColors(name) || { color1: '#ffffff', color2: '#000000' };
+        showTeam(team, { name, logoFile: '', ...colors });
+    } else {
+        const now = teamOf(team);
+        const look = teamLook(now);
+        if (before) teamLibrary.remove(before.key);
+        showTeam(team, { name, logoFile: now.logoFile, ...look });
+    }
+    saveToLibrary(team);
+};
+const chooseTeamLogo = (team) => teamLibrary.chooseLogo((token) => {
+    const m = teamOf(team);
+    updateTeamUI(team, m.name, token, m.color1, m.color2);
+    saveToLibrary(team);
+});
+const setupTeamCards = () => {
+    ['A', 'B'].forEach(team => {
+        const card = document.getElementById(`mbCard${team}`);
+        const logo = card?.querySelector('.mb-logo');
+        if (!logo) return;
+        logo.title = teamLibrary.text().logoTip;
+        logo.tabIndex = 0;
+        logo.setAttribute('role', 'button');
+        logo.addEventListener('click', () => chooseTeamLogo(team));
+        logo.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); chooseTeamLogo(team); }
+        });
+        elements[`name${team}`].addEventListener('click', () => enterEditMode(team));
+        const btn = card.querySelector('.mb-teams');
+        btn.title = teamLibrary.text().teamsTip;
+        btn.setAttribute('aria-label', btn.title);
+        btn.addEventListener('click', () => teamLibrary.open(team));
+    });
+};
+
 const enterEditMode = (team) => {
     const isA = team === 'A';
     const masterTeam = isA ? masterTeamA : masterTeamB;
@@ -4133,6 +4372,7 @@ const enterEditMode = (team) => {
     nameInput.style.display = 'block';
     okBtn.style.display = 'inline-flex';
     nameInput.focus();
+    nameInput.select();
     // V2.9.2: Enter/Escape key support
     nameInput.onkeydown = (e) => {
         if (e.key === 'Enter') { e.preventDefault(); exitEditMode(team, true); }
@@ -4150,9 +4390,7 @@ const exitEditMode = (team, applyChanges) => {
     if (applyChanges) {
         const newName = nameInput.value.trim() || masterTeam.name;
         // Only broadcast if changed
-        if (newName !== masterTeam.name) {
-            updateTeamUI(team, newName, masterTeam.logoFile, masterTeam.color1, masterTeam.color2);
-        }
+        if (newName !== masterTeam.name) applyTypedName(team, newName);
     }
     nameDiv.style.display = 'block';
     editBtn.style.display = 'inline-flex';
@@ -4330,7 +4568,7 @@ const setupEventListeners = () => {
 
     const syncScoreBtn = document.getElementById('syncScoreBtn');
     if (syncScoreBtn) {
-        syncScoreBtn.addEventListener('click', () => syncScoreToTournamentManager());
+        syncScoreBtn.addEventListener('click', () => (jamornzConnection && dataSourceMode !== 'tournamentManager' ? finishJamornzMatch() : syncScoreToTournamentManager()));
     }
 
 
@@ -4700,6 +4938,7 @@ const setupEventListeners = () => {
     document.getElementById('addTimerRuleBtn')?.addEventListener('click', addTimerRule);
     elements.saveAndUpdateTimeBtn.addEventListener('click', saveAndUpdateTime);
 
+    setupTeamCards();
     elements.editBtnA.addEventListener('click', () => enterEditMode('A'));
     elements.okBtnA.addEventListener('click', () => exitEditMode('A', true));
     elements.editBtnB.addEventListener('click', () => enterEditMode('B'));
@@ -5216,7 +5455,10 @@ window.fcpAPI = {
         const newName = name || master.name;
         const newColor = color1 || master.color1;
         const newColor2 = color2 || master.color2;
+        const renamed = newName !== master.name;
+        const carried = teamLibrary.get(master.name);
         updateTeamUI(team, newName, master.logoFile, newColor, newColor2);
+        if (renamed) saveMobileTeam(team, carried);
 
         // Sync input fields
         if (team === 'A') {
@@ -6103,9 +6345,15 @@ function handleMobileCommand(data) {
         case 'updateteam':
             // { type: 'updateTeam', team, name, color1, color2 }
             if (data.team === 'A') {
+                const renamed = data.name !== masterTeamA.name;
+                const carried = teamLibrary.get(masterTeamA.name);
                 updateTeamUI('A', data.name, masterTeamA.logoFile, data.color1, data.color2);
+                if (renamed) saveMobileTeam('A', carried);
             } else if (data.team === 'B') {
+                const renamed = data.name !== masterTeamB.name;
+                const carried = teamLibrary.get(masterTeamB.name);
                 updateTeamUI('B', data.name, masterTeamB.logoFile, data.color1, data.color2);
+                if (renamed) saveMobileTeam('B', carried);
             }
             break;
 

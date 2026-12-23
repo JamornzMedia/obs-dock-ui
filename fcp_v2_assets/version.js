@@ -1,2 +1,2 @@
-export const VERSION = '2.9.6.1';
-export const UPDATE_DATE = '25 พฤศจิกายน 2569';
+export const VERSION = '2.9.6.3';
+export const UPDATE_DATE = '23 ธันวาคม 2569';

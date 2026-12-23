@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style_controls.css?v=2.3.2">
+    <link rel="stylesheet" href="style_controls.css?v=2.3.4">
 </head>
 
 <body class="dark-mode">
@@ -81,7 +81,7 @@
                 <button type="button" class="nav-tab nav-plain" id="obs-links-btn" title="ลิงก์สำหรับใส่ใน OBS" aria-label="ลิงก์ OBS">
                     <svg class="icon" aria-hidden="true"><use href="#i-obs"/></svg><span class="nav-label">ลิงก์ OBS</span><span class="nav-short" aria-hidden="true">OBS</span>
                 </button>
-                <span class="version nav-label">v2.3.2 web</span>
+                <span class="version nav-label">v2.3.4 web</span>
             </div>
         </nav>
 
@@ -160,6 +160,26 @@
 
             <!-- TAB 2: Names -->
             <section class="tab-panel" id="tab-names" role="tabpanel" aria-label="รายชื่อ" hidden>
+                <div class="card" id="tm-link-card">
+                    <div class="card-head">
+                        <h2>เชื่อม TournamentManager</h2>
+                    </div>
+                    <p class="hint">เปิดโปรแกรม TournamentManager บนเครื่องนี้ไว้ แล้ว 1) กด "ดึงทีม" รุ่นและทีมที่สมัครจะเข้ามาเป็นรุ่นในวงล้อ  2) สุ่มตามปกติ (สร้างตารางแข่งในแท็บตารางแข่งก็ได้)  3) กด "ส่งผลไป TournamentManager" แล้วในโปรแกรมกด "ดึงผลจากวงล้อ"</p>
+                    <label class="switch-row"><input type="checkbox" id="tm-link-logos" checked><span>ดึงโลโก้ทีมเข้าวงล้อด้วย</span></label>
+                    <div class="field tm-link-port">
+                        <label class="field-label" for="tm-link-port">พอร์ตของโปรแกรม</label>
+                        <input type="text" id="tm-link-port" inputmode="numeric" value="8765" maxlength="5" autocomplete="off">
+                    </div>
+                    <div class="row-actions">
+                        <button type="button" class="btn btn-primary btn-grow" id="tm-link-pull-btn">
+                            <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>ดึงทีมจาก TournamentManager</span>
+                        </button>
+                        <button type="button" class="btn btn-success btn-grow" id="tm-link-push-btn">
+                            <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>ส่งผลไป TournamentManager</span>
+                        </button>
+                    </div>
+                    <p class="hint" id="tm-link-status" role="status" aria-live="polite"></p>
+                </div>
                 <div class="card">
                     <div class="card-head">
                         <h2>รุ่นการแข่งขัน</h2>
@@ -294,14 +314,14 @@
             <section class="tab-panel" id="tab-tour" role="tabpanel" aria-label="ตารางแข่ง" hidden>
                 <div class="card rules-div-card">
                     <h2>ดึงจากรุ่น</h2>
-                    <p class="hint">เลือกรุ่น แล้วกดปุ่มเดียว ระบบเอาผลการสุ่มของรุ่นนั้นมาจัดสายและสร้างตารางแข่งให้เลย แก้รายชื่อด้านล่างแล้วกดสร้างใหม่ได้</p>
+                    <p class="hint">สร้างตารางไว้ก่อนสุ่มได้ ระบบใช้สายของรุ่น (A1, A2, B1…) วางคู่แข่งให้ จัดหน้าตาบนจอได้เลย ชื่อทีมจะขึ้นแทนคำว่า "รอสุ่ม" เองทันทีที่สุ่มสายนั้น</p>
                     <div class="field">
                         <label class="field-label" for="tour-division-select">รุ่น</label>
                         <select id="tour-division-select"></select>
                     </div>
                     <p class="hint" id="tour-division-info"></p>
                     <button type="button" class="btn btn-primary btn-block" id="tour-from-division-btn">
-                        <svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg><span>ดึงผลรุ่นนี้ แล้วสร้างตาราง</span>
+                        <svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg><span>สร้างตารางจากสายของรุ่นนี้</span>
                     </button>
                 </div>
                 <div class="card">
@@ -313,7 +333,7 @@
 
                     <div class="field">
                         <div class="row-between">
-                            <label class="field-label" for="tour-teams-input">รายชื่อทีมและสาย (รูปแบบ: A1 ทีม Alpha)</label>
+                            <label class="field-label" for="tour-teams-input">รายชื่อทีมและสาย (รูปแบบ: A1 ทีม Alpha · ใส่แค่ A1 = รอสุ่ม)</label>
                         </div>
                         <textarea id="tour-teams-input" class="mono" placeholder="A1 ทีม Alpha&#10;A2 ทีม Beta&#10;B1 ทีม Delta"></textarea>
                     </div>
@@ -724,13 +744,13 @@
                 </div>
 
                 <p class="shortcut-hint">คีย์ลัด: Ctrl+Enter = สุ่ม / ยืนยัน · Alt+1–7 = เปลี่ยนแท็บ</p>
-                <footer>Developer JamornzMedia · Version 2.3.2 (web)</footer>
+                <footer>Developer JamornzMedia · Version 2.3.4 (web)</footer>
             </section>
         </main>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/obs-websocket-js@5/dist/obs-ws.min.js"></script>
-    <script src="script.js?v=2.3.2"></script>
+    <script src="script.js?v=2.3.4"></script>
 </body>
 
 </html>

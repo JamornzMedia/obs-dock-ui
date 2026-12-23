@@ -482,6 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (tourBtn) tourBtn.addEventListener('click', () => this.buildTourFromDivision());
                 this.renderTourDivisionSelect();
                 this.bindDivisions();
+                this.bindTmLink();
                 this.renderObsLinks();
                 this.buildThemeGrids();
                 this.populateSiblingUI();
@@ -805,6 +806,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 tourStartTime: getVal('tour-start-time', '08:00'),
                 tourMatchMins: parseInt(getVal('tour-match-mins', '30'), 10) || 30
             };
+            // Keep which division the list was pulled from (see buildTourFromDivision)
+            const prev = JSON.parse(localStorage.getItem('tournamentSettings') || '{}');
+            if (prev.tourLinkDivision) { settings.tourLinkDivision = prev.tourLinkDivision; settings.tourLinkText = prev.tourLinkText; }
             localStorage.setItem('tournamentSettings', JSON.stringify(settings));
         },
 
@@ -839,6 +843,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 const m = stripped.match(/^([A-Za-z]\d+)\s+(.+)$/);
                 if (m) return { code: m[1].toUpperCase(), name: m[2].trim() };
+                // A slot alone (A1) is a slot whose team is not drawn yet: the table is made now
+                // and the name fills in on screen after the draw
+                const only = stripped.match(/^([A-Za-z]\d+)$/);
+                if (only) return { code: only[1].toUpperCase(), name: '' };
                 return null;
             };
 
@@ -872,13 +880,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const teamMap = {};
             const groupSet = new Set();
 
+            const slotSet = new Set();
             for (const line of lines) {
                 const parsed = parseTeamLine(line);
                 if (parsed) {
                     teamMap[parsed.code] = parsed.name;
+                    slotSet.add(parsed.code);
                     groupSet.add(parsed.code.charAt(0));
                 }
             }
+            // A slot counts even before its team is drawn; its name shows as "รอสุ่ม"
+            const hasSlot = (code) => slotSet.has(code);
 
             const allGroups = Array.from(groupSet).sort();
             if (allGroups.length === 0) {
@@ -887,7 +899,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             for (const g of allGroups) {
-                const count = [1,2,3,4].filter(i => teamMap[g + i]).length;
+                const count = [1,2,3,4].filter(i => hasSlot(g + i)).length;
                 if (count < 2 || count > 4) {
                     this.toast(`สาย ${g} มี ${count} ทีม — รองรับ 2–4 ทีมต่อสาย`, 'warn');
                     return;
@@ -929,7 +941,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     for (const g of groups) {
                         const groupTeams = [1,2,3,4]
                             .map(i => ({ code: g + i, name: teamMap[g + i] }))
-                            .filter(t => t.name);
+                            .filter(t => hasSlot(t.code));
 
                         const n = groupTeams.length;
                         if (n === 0) continue;
@@ -941,7 +953,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         const isGsl4 = (n === 4 && fourTeamFormat === 'gsl');
 
                         if (isGsl4) {
-                            const t = (i) => teamMap[g + i] || '-';
+                            const t = (i) => teamMap[g + i] || '';
                             const gm = gslMap[g] = gslMap[g] || {};
                             if (roundIdx === 0) {
                                 gm.m1 = pushMatch(g, t(1), g + '1', t(2), g + '2');
@@ -958,8 +970,8 @@ document.addEventListener('DOMContentLoaded', () => {
                                 matchNumMap[g] = matchCounter;
                                 matches.push({
                                     num: matchCounter, code: g, time: currentTime,
-                                    team1: teamMap[c1] || '-', code1: c1,
-                                    team2: teamMap[c2] || '-', code2: c2
+                                    team1: teamMap[c1] || '', code1: c1,
+                                    team2: teamMap[c2] || '', code2: c2
                                 });
                                 matchCounter++;
                                 if (currentTime) currentTime = addMinutes(currentTime, matchMins);
@@ -968,7 +980,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 const opp = threeTeamFormat === 'loser_first' ? 'ทีมแพ้' : 'ทีมชนะ';
                                 matches.push({
                                     num: matchCounter, code: g, time: currentTime,
-                                    team1: teamMap[c3] || '-', code1: c3,
+                                    team1: teamMap[c3] || '', code1: c3,
                                     team2: `${opp} คู่ที่ ${matchNumMap[g]}`, code2: '-'
                                 });
                                 matchCounter++;
@@ -978,7 +990,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 const opp = threeTeamFormat === 'loser_first' ? 'ทีมชนะ' : 'ทีมแพ้';
                                 matches.push({
                                     num: matchCounter, code: g, time: currentTime,
-                                    team1: teamMap[c3] || '-', code1: c3,
+                                    team1: teamMap[c3] || '', code1: c3,
                                     team2: `${opp} คู่ที่ ${matchNumMap[g]}`, code2: '-'
                                 });
                                 matchCounter++;
@@ -1010,11 +1022,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 buildSession(morningGroups, '📅 ตารางการแข่งขันทั้งหมด');
             }
 
+            // Built from a division's slots and not edited since: the display reads that division's
+            // draw results live, so names appear on screen as each slot is drawn
+            const ts = JSON.parse(localStorage.getItem('tournamentSettings') || '{}');
+            const divisionId = ts.tourLinkDivision && ts.tourLinkText === teamsInput ? ts.tourLinkDivision : '';
             const scheduleData = {
                 name: name,
                 desc: desc,
                 sessions: sessions,
-                useTime: useTime
+                useTime: useTime,
+                divisionId: divisionId
             };
 
             localStorage.setItem('tournamentSchedule', JSON.stringify(scheduleData));
@@ -1660,6 +1677,146 @@ document.addEventListener('DOMContentLoaded', () => {
             this.closeDivisionEditor();
             this.renderDivisions();
             this.toast(`บันทึกรุ่น "${name}" แล้ว`, 'ok');
+        },
+
+        // ---------- Link with TournamentManager (local program, http://127.0.0.1:<port>) ----------
+        // Pull: GET /api/wheel/teams?logos=1 -> divisions + teams (+ logos as data URLs).
+        // Push: POST /api/wheel/result <- {divisions:[{name, slots:[{slot,team}], schedule}]}.
+        tmLinkBase() {
+            const el = document.getElementById('tm-link-port');
+            const port = parseInt(el && el.value, 10);
+            return `http://127.0.0.1:${port > 0 && port < 65536 ? port : 8765}`;
+        },
+
+        tmLinkStatus(text, type) {
+            const el = document.getElementById('tm-link-status');
+            if (el) { el.textContent = text; el.dataset.type = type || ''; }
+        },
+
+        // Slots for n teams: as many groups of up to 4 as needed, sizes as even as possible (A1 A2 A3 B1 B2 B3 …)
+        tmLinkSlots(n) {
+            const groups = Math.max(1, Math.ceil(n / 4));
+            const out = [];
+            for (let g = 0; g < groups; g++) {
+                const size = Math.floor(n / groups) + (g < n % groups ? 1 : 0);
+                const letter = String.fromCharCode(65 + (g % 26));
+                for (let i = 1; i <= size; i++) out.push(letter + i);
+            }
+            return out;
+        },
+
+        bindTmLink() {
+            const s = StateManager.load('tmLink') || {};
+            const port = document.getElementById('tm-link-port');
+            const logos = document.getElementById('tm-link-logos');
+            if (port && s.port) port.value = s.port;
+            if (logos && typeof s.logos === 'boolean') logos.checked = s.logos;
+            const keep = () => StateManager.save('tmLink', { port: port ? port.value.trim() : '8765', logos: logos ? logos.checked : true });
+            if (port) port.addEventListener('change', keep);
+            if (logos) logos.addEventListener('change', keep);
+            const pull = document.getElementById('tm-link-pull-btn');
+            const push = document.getElementById('tm-link-push-btn');
+            if (pull) pull.addEventListener('click', () => this.tmLinkPull());
+            if (push) push.addEventListener('click', () => this.tmLinkPush());
+        },
+
+        async tmLinkPull() {
+            const withLogos = !!(document.getElementById('tm-link-logos') || {}).checked;
+            this.tmLinkStatus('กำลังดึงทีมจาก TournamentManager…');
+            let data;
+            try {
+                const res = await fetch(`${this.tmLinkBase()}/api/wheel/teams?logos=${withLogos ? 1 : 0}`, { cache: 'no-store' });
+                data = await res.json();
+            } catch (e) {
+                this.tmLinkStatus('ติดต่อ TournamentManager ไม่ได้ เปิดโปรแกรมไว้หรือยัง และพอร์ตตรงกับในโปรแกรมไหม', 'warn');
+                this.toast('ติดต่อ TournamentManager ไม่ได้', 'warn');
+                return;
+            }
+            const incoming = (data && Array.isArray(data.divisions) ? data.divisions : []).filter(d => Array.isArray(d.teams) && d.teams.length);
+            if (!incoming.length) { this.tmLinkStatus('TournamentManager ยังไม่มีทีมที่สมัคร', 'warn'); return; }
+
+            this.snapshotActive();
+            const list = this.loadDivisions();
+            const norm = v => String(v || '').trim().toLowerCase().replace(/\s+/g, '');
+            const added = [], updated = [], skipped = [];
+            let activeChanged = false;
+            incoming.forEach(d => {
+                const teams = [...new Set(d.teams.map(t => String(t.name || '').trim()).filter(Boolean))];
+                let rec = list.find(x => norm(x.name) === norm(d.name));
+                if (!rec) {
+                    rec = { id: this.newId(), name: d.name, slots: this.tmLinkSlots(teams.length), teams, results: [], createdAt: Date.now() };
+                    list.push(rec);
+                    added.push(d.name);
+                    return;
+                }
+                if ((rec.results || []).length) { skipped.push(d.name); return; } // already drawn: never touch its lists
+                const same = rec.teams.join('\n') === teams.join('\n');
+                if (!same) {
+                    rec.teams = teams;
+                    if (rec.slots.length !== teams.length) rec.slots = this.tmLinkSlots(teams.length);
+                    updated.push(d.name);
+                    if (rec.id === this.activeDivisionId()) activeChanged = true;
+                }
+            });
+            this.saveDivisions(list);
+            const active = list.find(x => x.id === this.activeDivisionId());
+            if (!active && list.length) { this.loadDivisionLive(list[0]); activeChanged = true; }
+            else if (activeChanged && active) this.loadDivisionLive(active);
+            if (activeChanged) this.loadDataIntoControls();
+            this.afterNamesChanged();
+
+            let logoCount = 0;
+            if (withLogos) {
+                for (const d of incoming) {
+                    for (const t of d.teams) {
+                        if (!t.logo || LogoStore.map[t.name] === t.logo) continue;
+                        try { await LogoStore.put(t.name, t.logo); logoCount++; } catch (e) { console.warn('logo not saved', t.name, e); }
+                    }
+                }
+            }
+            const parts = [];
+            if (added.length) parts.push(`เพิ่มรุ่น ${added.join(', ')}`);
+            if (updated.length) parts.push(`อัปเดตทีม ${updated.join(', ')}`);
+            if (skipped.length) parts.push(`ไม่แก้ ${skipped.join(', ')} (สุ่มไปแล้ว)`);
+            if (withLogos) parts.push(`โลโก้ ${logoCount} รูป`);
+            const msg = parts.length ? parts.join(' · ') : 'รายชื่อตรงกับในวงล้ออยู่แล้ว';
+            this.tmLinkStatus(`ดึงแล้ว: ${msg} · ตรวจ/แก้สายได้ที่ปุ่ม "แก้ไข" ของแต่ละรุ่น`, 'ok');
+            this.toast('ดึงทีมจาก TournamentManager แล้ว', 'ok');
+        },
+
+        async tmLinkPush() {
+            if ((StateManager.load('pendingWinner') || {}).val1) {
+                this.toast('มีผลรอยืนยันอยู่ กด "ยืนยันคู่นี้" ก่อนส่งผล', 'warn');
+                return;
+            }
+            this.snapshotActive();
+            const list = this.loadDivisions().filter(d => (d.results || []).length);
+            if (!list.length) { this.tmLinkStatus('ยังไม่มีรุ่นที่สุ่มแล้ว', 'warn'); return; }
+            let sch = null;
+            try { sch = JSON.parse(localStorage.getItem('tournamentSchedule') || 'null'); } catch (e) { sch = null; }
+            const divisions = list.map(d => ({
+                name: d.name,
+                slots: d.results.map(r => ({ slot: r.val1, team: r.val2 })),
+                // a table built from this division's slots goes along; names come from the slots on the other side
+                schedule: sch && sch.divisionId === d.id && Array.isArray(sch.sessions)
+                    ? { name: sch.name || '', sessions: sch.sessions.map(s => ({ title: s.title || '', matches: s.matches || [] })) }
+                    : null
+            }));
+            this.tmLinkStatus('กำลังส่งผลไป TournamentManager…');
+            try {
+                const res = await fetch(`${this.tmLinkBase()}/api/wheel/result`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ source: 'random-wheel', divisions })
+                });
+                const out = await res.json();
+                if (!out.ok) throw new Error(out.error || 'ส่งไม่สำเร็จ');
+                const withTable = divisions.filter(d => d.schedule).map(d => d.name);
+                this.tmLinkStatus(`ส่งแล้ว ${out.divisions} รุ่น ${out.teams} ทีม${withTable.length ? ` · พร้อมตารางแข่ง (${withTable.join(', ')})` : ' · เฉพาะสาย'} · ที่โปรแกรมกด "ดึงผลจากวงล้อ"`, 'ok');
+                this.toast('ส่งผลไป TournamentManager แล้ว', 'ok');
+            } catch (e) {
+                this.tmLinkStatus('ส่งไม่สำเร็จ: ' + (e.message && !/fetch/i.test(e.message) ? e.message : 'ติดต่อ TournamentManager ไม่ได้'), 'warn');
+                this.toast('ส่งผลไม่สำเร็จ', 'warn');
+            }
         },
 
         bindDivisions() {
@@ -3078,25 +3235,33 @@ document.addEventListener('DOMContentLoaded', () => {
             if (info) {
                 if (!data) info.textContent = '';
                 else {
-                    const total = Math.min(data.slots.length, data.teams.length);
-                    info.textContent = data.results.length === 0 ? 'รุ่นนี้ยังไม่ได้สุ่ม'
-                        : data.results.length < total ? `สุ่มแล้ว ${data.results.length}/${total} ช่อง (ยังไม่ครบ ตารางจะมีเฉพาะทีมที่สุ่มแล้ว)`
-                        : `สุ่มครบแล้ว ${data.results.length}/${total} ช่อง`;
+                    const total = data.slots.length;
+                    info.textContent = total === 0 ? 'รุ่นนี้ยังไม่มีรายชื่อสาย'
+                        : data.results.length === 0 ? `ยังไม่ได้สุ่ม · สร้างตารางจาก ${total} สายไว้ก่อนได้ ชื่อทีมจะขึ้นบนจอเองหลังสุ่ม`
+                        : data.results.length < total ? `สุ่มแล้ว ${data.results.length}/${total} สาย · ที่ยังไม่สุ่มจะขึ้นว่า "รอสุ่ม" แล้วเติมชื่อเองหลังสุ่ม`
+                        : `สุ่มครบแล้ว ${data.results.length}/${total} สาย`;
                 }
             }
             const btn = document.getElementById('tour-from-division-btn');
-            if (btn) btn.disabled = !data || data.results.length === 0;
+            if (btn) btn.disabled = !data || data.slots.length === 0;
         },
 
         buildTourFromDivision() {
             const sel = document.getElementById('tour-division-select');
             const data = sel && this.divisionResults(sel.value);
-            if (!data || data.results.length === 0) { this.toast('รุ่นนี้ยังไม่มีผลการสุ่ม', 'warn'); return; }
-            const lines = data.results.slice()
-                .sort((a, b) => a.val1.localeCompare(b.val1, undefined, { numeric: true }))
-                .map(r => `${r.val1}\t${r.val2}`);
+            if (!data || data.slots.length === 0) { this.toast('รุ่นนี้ยังไม่มีรายชื่อสาย', 'warn'); return; }
+            // Every slot of the division, drawn or not: a slot not drawn yet is written alone (A1)
+            // and shows as "รอสุ่ม" until the draw fills it
+            const drawn = new Map(data.results.map(r => [String(r.val1).trim().toUpperCase(), r.val2]));
+            const lines = data.slots.slice()
+                .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+                .map(slot => drawn.has(slot.trim().toUpperCase()) ? `${slot}\t${drawn.get(slot.trim().toUpperCase())}` : slot);
             const input = document.getElementById('tour-teams-input');
             input.value = lines.join('\n');
+            const ts = JSON.parse(localStorage.getItem('tournamentSettings') || '{}');
+            ts.tourLinkDivision = data.rec.id;
+            ts.tourLinkText = input.value;
+            localStorage.setItem('tournamentSettings', JSON.stringify(ts));
             const nameEl = document.getElementById('tour-name');
             // Use the division name unless the user typed their own title
             if (nameEl && (!nameEl.value.trim() || nameEl.value === this.lastTourAutoName)) {
@@ -3104,9 +3269,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 this.lastTourAutoName = data.rec.name;
             }
             this.saveTournamentInputSettings();
-            const total = Math.min(data.slots.length, data.teams.length);
-            if (data.results.length < total) this.toast(`รุ่นนี้ยังสุ่มไม่ครบ (${data.results.length}/${total}) ตารางมีเฉพาะทีมที่สุ่มแล้ว`, 'warn');
             this.buildTournamentSchedule();
+            if (data.results.length < data.slots.length) this.toast(`สร้างตารางจากสายไว้ก่อนแล้ว (สุ่มแล้ว ${data.results.length}/${data.slots.length}) ชื่อทีมจะขึ้นบนจอเองเมื่อสุ่ม`, 'ok');
         },
 
         // Spin time box: − / + buttons and presets drive the slider (which saves the setting)
@@ -3948,7 +4112,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!container) return;
             // Every storage change lands here: rebuild only when the table or its look changed,
             // so a running scroll animation is not cut off
-            const signature = ['tournamentSchedule', 'wheelSettings'].map(k => localStorage.getItem(k) || '').join('\n') + '\n' + LogoStore.rev;
+            // (draw results too: a table made before the draw fills in names as slots are drawn)
+            const signature = ['tournamentSchedule', 'wheelSettings', 'wheelHistory', 'divisions', 'activeDivisionId'].map(k => localStorage.getItem(k) || '').join('\n') + '\n' + LogoStore.rev;
             if (signature === this.tourSignature) { this.updateTourScroll(); return; }
             this.tourSignature = signature;
             container.innerHTML = '';
@@ -3964,6 +4129,21 @@ document.addEventListener('DOMContentLoaded', () => {
             const settings = StateManager.load('wheelSettings') || {};
             const logos = LogoStore.map;
             const useTime = scheduleData.useTime !== false;
+
+            // Linked to a division: names come from its draw results now, not from when the table was made
+            const live = new Map();
+            let linked = null;
+            if (scheduleData.divisionId) {
+                // Same rule as divisionResults in the control panel: the division being drawn reads the live history
+                const divs = StateManager.load('divisions');
+                const rec = Array.isArray(divs) ? divs.find(d => d.id === scheduleData.divisionId) : null;
+                if (rec) linked = { results: (rec.id === (StateManager.loadText('activeDivisionId') || '') ? StateManager.load('wheelHistory') : rec.results) || [] };
+            }
+            if (linked) linked.results.forEach(r => live.set(String(r.val1).replace(/^สาย\s*/, '').trim().toUpperCase(), r.val2));
+            const nameOf = (team, code) => {
+                if (code && code !== '-' && linked) return live.get(code) || '';
+                return team || '';
+            };
 
             if (scheduleData.name || scheduleData.desc) {
                 const headerDiv = document.createElement('div');
@@ -4016,20 +4196,26 @@ document.addEventListener('DOMContentLoaded', () => {
                     const tr = document.createElement('tr');
                     tr.className = 'match-row';
 
+                    const team1 = nameOf(m.team1, m.code1);
+                    const team2 = nameOf(m.team2, m.code2);
+                    const pending1 = !team1, pending2 = !team2;
+                    const show1 = pending1 ? `${m.code1} · รอสุ่ม` : team1;
+                    const show2 = pending2 ? `${m.code2} · รอสุ่ม` : team2;
+
                     let logo1Html = '';
-                    const logo1Src = logos[m.team1];
+                    const logo1Src = !pending1 && logos[team1];
                     if (logo1Src) {
                         logo1Html = `<img src="${Config.esc(logo1Src)}" class="table-team-logo">`;
                     }
 
                     let logo2Html = '';
-                    const logo2Src = logos[m.team2];
+                    const logo2Src = !pending2 && logos[team2];
                     if (logo2Src) {
                         logo2Html = `<img src="${Config.esc(logo2Src)}" class="table-team-logo">`;
                     }
 
-                    const isPlaceholder1 = m.team1.includes('แพ้') || m.team1.includes('ชนะ');
-                    const isPlaceholder2 = m.team2.includes('แพ้') || m.team2.includes('ชนะ');
+                    const isPlaceholder1 = pending1 || (m.code1 === '-' && (team1.includes('แพ้') || team1.includes('ชนะ')));
+                    const isPlaceholder2 = pending2 || (m.code2 === '-' && (team2.includes('แพ้') || team2.includes('ชนะ')));
 
                     tr.innerHTML = `
                         <td class="col-num">${m.num}</td>
@@ -4037,7 +4223,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="col-group">${Config.esc(m.code)}</td>
                         <td class="col-team1">
                             <div class="team-container right ${isPlaceholder1 ? 'placeholder-team' : ''}">
-                                <span class="team-name">${Config.esc(m.team1)}</span>
+                                <span class="team-name">${Config.esc(show1)}</span>
                                 ${logo1Html}
                             </div>
                         </td>
@@ -4045,7 +4231,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="col-team2">
                             <div class="team-container left ${isPlaceholder2 ? 'placeholder-team' : ''}">
                                 ${logo2Html}
-                                <span class="team-name">${Config.esc(m.team2)}</span>
+                                <span class="team-name">${Config.esc(show2)}</span>
                             </div>
                         </td>
                     `;
@@ -4383,7 +4569,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     location: cachedLoc.province,
                     gps: cachedLoc.gps,
                     usage_minutes: 1,
-                    version: '2.3.2'
+                    version: '2.3.4'
                 };
 
                 fetch('https://jamornz.com/api/check_auth.php', {
@@ -4406,4 +4592,4 @@ document.addEventListener('DOMContentLoaded', () => {
         GraphicsManager.init();
         LogoStore.load().then(moved => { GraphicsManager.syncState(); reloadOldPages(moved); });
     }
-});
+});

@@ -638,3 +638,9 @@ p.scale-sub { margin-top: -4px; }
 .tour-remote .btn-block { margin-top: 0; }
 .tour-stepper { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
 .tour-stepper input { text-align: center; }
+
+/* Link with TournamentManager */
+#tm-link-card .switch-row { margin: 6px 0 10px; }
+#tm-link-card .tm-link-port { max-width: 180px; }
+#tm-link-status[data-type="ok"] { color: var(--success, #16a34a); }
+#tm-link-status[data-type="warn"] { color: var(--warn, #d97706); }

@@ -1351,6 +1351,27 @@
       // Broadcast
       channel1.postMessage({ type: "update", data: { shotsA: getShotsForCurrentPage(0, 'A'), shotsB: getShotsForCurrentPage(0, 'B'), settings } });
       channel2.postMessage({ type: "update", data: { shotsA: getShotsForCurrentPage(1, 'A'), shotsB: getShotsForCurrentPage(1, 'B'), settings } });
+      pushPenaltyToPlayScore();
+    }
+
+    // PlayScore (native OBS graphics): send shootout set 1 to the Dock, which forwards it to the plugin.
+    // pen.A.1..5 / pen.B.1..5 = "goal" | "miss" | "" for the kicks of the current group of 5,
+    // pen.A.score / pen.B.score = goals (empty before the first kick, so the graphic falls back to Score 2),
+    // pen.round = group number (2+ = sudden death).
+    function pushPenaltyToPlayScore() {
+      if (!window.parent || window.parent === window) return; // opened on its own, not inside the Dock
+      const d = shootoutData[0];
+      if (!d) return;
+      const kicks = d.shots.A.flat().length + d.shots.B.flat().length;
+      const data = { 'pen.round': String(d.currentPage + 1),
+                     'pen.A.score': kicks ? String(d.scores.A) : '', 'pen.B.score': kicks ? String(d.scores.B) : '' };
+      ['A', 'B'].forEach(team => {
+        getShotsForCurrentPage(0, team).forEach((shot, i) => {
+          data[`pen.${team}.${i + 1}`] = shot === true ? 'goal' : shot === false ? 'miss' : '';
+        });
+      });
+      // postMessage works whatever origin the Dock was opened from (http, file://, the plugin's page server)
+      try { window.parent.postMessage({ type: 'penaltyPlayScore', data }, '*'); } catch (e) { console.warn('[Penalty] PlayScore push failed', e); }
     }
 
     function renderHelpSources() {

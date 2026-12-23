@@ -4,7 +4,7 @@
 export const translations = {
     // English
     en: {
-        appTitle: "Football Scoreboard Controller - V2.9.6.1 (OBSScore)",
+        appTitle: "Football Scoreboard Controller - V2.9.6.3 (OBSScore)",
         excel: "Excel",
         matchId: "ID:",
         load: "Load",
@@ -312,6 +312,21 @@ export const translations = {
         changelogContent: `
             <ul class="changelog-list">
                 <li>
+                    <h5>Version 2.9.6.3</h5>
+                    <ul>
+                        <li><strong>Live score to TournamentManager:</strong> score, penalties, half and clock are sent while the match is played. The result is saved only when you press "ยืนยันคะแนน" (confirm score).</li>
+                        <li><strong>Tournaments on jamornz.com:</strong> the confirm button now saves the final result, including the penalty shootout. Resetting the Dock for the next match no longer changes a saved result.</li>
+                        <li><strong>Changing the Match ID while the clock runs:</strong> time, half and added time keep going.</li>
+                    </ul>
+                </li>
+                <li>
+                    <h5>Version 2.9.6.2</h5>
+                    <ul>
+                        <li><strong>Enter teams by hand:</strong> press a team name to type it, press the logo to choose an image.</li>
+                        <li><strong>Saved teams:</strong> every team you type is remembered with its logo and colours. Press the list button on a team card to choose one.</li>
+                    </ul>
+                </li>
+                <li>
                     <h5>Version 2.9.6.1</h5>
                     <ul>
                         <li><strong>Third team colour:</strong> team settings (gear) → "Colour 3". Three-colour patterns use it; without it they use the secondary colour.</li>
@@ -489,7 +504,7 @@ export const translations = {
     },
     // ภาษาไทย
     th: {
-        appTitle: "โปรแกรมควบคุมสกอร์บอร์ดฟุตบอล - V2.9.6.1 (OBSScore)",
+        appTitle: "โปรแกรมควบคุมสกอร์บอร์ดฟุตบอล - V2.9.6.3 (OBSScore)",
         excel: "Excel",
         matchId: "ID:",
         load: "โหลด",
@@ -797,6 +812,21 @@ export const translations = {
         changelogTitle: "ประวัติการอัปเดต",
         changelogContent: `
             <ul class="changelog-list">
+                <li>
+                    <h5>เวอร์ชัน 2.9.6.3</h5>
+                    <ul>
+                        <li><strong>สกอร์สดเข้า TournamentManager:</strong> ส่งสกอร์ จุดโทษ ครึ่ง และเวลาให้ระหว่างแข่ง ผลจะบันทึกเมื่อกด "ยืนยันคะแนน" เท่านั้น</li>
+                        <li><strong>รายการบน jamornz.com:</strong> ปุ่มยืนยันคะแนนบันทึกผลจบและจุดโทษขึ้นเว็บได้แล้ว รีเซ็ต Dock เพื่อเริ่มคู่ใหม่ ผลที่บันทึกไว้ไม่เปลี่ยน</li>
+                        <li><strong>เปลี่ยน Match ID ระหว่างเวลาเดิน:</strong> เวลา ครึ่ง และทดเวลาเดินต่อ ไม่รีเซ็ต</li>
+                    </ul>
+                </li>
+                <li>
+                    <h5>เวอร์ชัน 2.9.6.2</h5>
+                    <ul>
+                        <li><strong>กรอกทีมเอง:</strong> กดที่ชื่อทีมเพื่อพิมพ์ชื่อ กดที่โลโก้เพื่อเลือกรูป</li>
+                        <li><strong>คลังทีม:</strong> จำชื่อ โลโก้ และสีเสื้อของทุกทีมที่กรอก กดปุ่มรายการบนการ์ดทีมเพื่อเลือก</li>
+                    </ul>
+                </li>
                 <li>
                     <h5>เวอร์ชัน 2.9.6.1</h5>
                     <ul>
