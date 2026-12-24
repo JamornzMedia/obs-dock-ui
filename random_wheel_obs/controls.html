@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style_controls.css?v=2.3.4">
+    <link rel="stylesheet" href="style_controls.css?v=2.3.5">
 </head>
 
 <body class="dark-mode">
@@ -81,7 +81,7 @@
                 <button type="button" class="nav-tab nav-plain" id="obs-links-btn" title="ลิงก์สำหรับใส่ใน OBS" aria-label="ลิงก์ OBS">
                     <svg class="icon" aria-hidden="true"><use href="#i-obs"/></svg><span class="nav-label">ลิงก์ OBS</span><span class="nav-short" aria-hidden="true">OBS</span>
                 </button>
-                <span class="version nav-label">v2.3.4 web</span>
+                <span class="version nav-label">v2.3.5 web</span>
             </div>
         </nav>
 
@@ -293,8 +293,28 @@
                     <p class="hint">มี 3 ทีมขึ้นไป ให้จับคู่ทีละคู่ ระบบรวมเป็นกลุ่มเดียวให้</p>
                 </div>
 
+                <div class="card" id="step-apart">
+                    <div class="step-head"><span class="step-no">3</span><h2>ทีมงานเดียวกัน ให้อยู่คนละสาย</h2><span class="count" id="apart-count"></span></div>
+                    <p class="hint">ตั้งได้หลายกลุ่ม ทีมในกลุ่มเดียวกันจะไม่ตกสายเดียวกัน ส่วนลำดับที่ออกและสายที่ได้ยังสุ่มตามปกติ ไม่ถูกจับออกมาก่อน</p>
+                    <div id="apart-list" class="club-list"></div>
+                    <div class="field">
+                        <label class="field-label" for="apart-name">ชื่อกลุ่ม (ไม่ใส่ก็ได้)</label>
+                        <input type="text" id="apart-name" maxlength="60" autocomplete="off" placeholder="เช่น ทีมงานลุงแดง">
+                    </div>
+                    <div id="apart-pick" class="apart-pick" role="group" aria-label="เลือกทีมในกลุ่มนี้"></div>
+                    <div class="row-between">
+                        <p class="hint apart-note" id="apart-note" aria-live="polite"></p>
+                        <div class="club-meta">
+                            <button type="button" class="btn btn-ghost" id="apart-cancel-btn" hidden>ยกเลิกแก้ไข</button>
+                            <button type="button" class="btn btn-primary" id="apart-save-btn">
+                                <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span>เพิ่มกลุ่ม</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="card" id="step-lock" hidden>
-                    <div class="step-head"><span class="step-no" id="step-lock-no">3</span><h2>วางสายให้ทีม</h2></div>
+                    <div class="step-head"><span class="step-no" id="step-lock-no">4</span><h2>วางสายให้ทีม</h2></div>
                     <p class="hint">เลือกสายให้ทีมที่ต้องการล็อก ทีมที่เหลือปล่อยเป็น "สุ่มได้ทุกสาย" ตอนสุ่ม ทีมจะออกมาตามลำดับสุ่มปกติ แต่จะตกสายที่ล็อกไว้</p>
                     <div id="lock-check"></div>
                     <div class="table-wrap tall">
@@ -744,13 +764,13 @@
                 </div>
 
                 <p class="shortcut-hint">คีย์ลัด: Ctrl+Enter = สุ่ม / ยืนยัน · Alt+1–7 = เปลี่ยนแท็บ</p>
-                <footer>Developer JamornzMedia · Version 2.3.4 (web)</footer>
+                <footer>Developer JamornzMedia · Version 2.3.5 (web)</footer>
             </section>
         </main>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/obs-websocket-js@5/dist/obs-ws.min.js"></script>
-    <script src="script.js?v=2.3.4"></script>
+    <script src="script.js?v=2.3.5"></script>
 </body>
 
 </html>

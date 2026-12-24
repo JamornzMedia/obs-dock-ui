@@ -125,7 +125,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- MODULE 1B: DRAW RULES (same-club teams, constraints, solver) ---
     // Teams of the same club (e.g. "YAI FC A" / "YAI FC B") must not land in the same group.
     const DrawRules = {
-        defaults: () => ({ mode: 'auto', enabled: true, ignored: [], links: [] }),
+        defaults: () => ({ mode: 'auto', enabled: true, ignored: [], links: [], apart: [] }),
 
         // Draw modes:
         //  auto  = normal random draw, same-club teams never share a group (default)
@@ -155,6 +155,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (s && typeof s === 'object') {
                 out.ignored = Array.isArray(s.ignored) ? s.ignored : [];
                 out.links = Array.isArray(s.links) ? s.links.filter(l => Array.isArray(l) && l.length === 2) : [];
+                out.apart = this.cleanApart(s.apart);
             }
             if (s && this.modes.includes(s.mode)) out.mode = s.mode;
             else if (s && s.enabled === false) out.mode = 'off';
@@ -168,7 +169,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         saveSettings(s) {
             const mode = this.modes.includes(s.mode) ? s.mode : 'auto';
-            localStorage.setItem('siblingSettings', JSON.stringify({ mode, enabled: mode !== 'off', ignored: s.ignored || [], links: s.links || [] }));
+            localStorage.setItem('siblingSettings', JSON.stringify({ mode, enabled: mode !== 'off', ignored: s.ignored || [], links: s.links || [], apart: this.cleanApart(s.apart) }));
+        },
+
+        // "กลุ่มทีมงาน": named lists of teams that must all land in different groups.
+        // Unlike same-club teams, a team may be in several lists without joining those lists together.
+        cleanApart(list) {
+            return (Array.isArray(list) ? list : [])
+                .filter(g => g && Array.isArray(g.teams))
+                .map(g => ({ name: String(g.name || ''), teams: g.teams.map(String) }));
         },
 
         norm: (name) => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase(),
@@ -223,6 +232,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (set.size < 2) return;
                 set.forEach(k => map.set(k, new Set([...set].filter(x => x !== k))));
             });
+            const cliques = Array.from(clusters.values()).filter(set => set.size > 1);
+            if (settings.enabled) {
+                (settings.apart || []).forEach(g => {
+                    const set = new Set(g.teams.map(t => this.norm(t)).filter(k => parent.has(k)));
+                    if (set.size < 2) return;
+                    cliques.push(set);
+                    set.forEach(k => {
+                        const all = map.get(k) || new Set();
+                        set.forEach(x => { if (x !== k) all.add(x); });
+                        map.set(k, all);
+                    });
+                });
+            }
+            map.cliques = cliques; // each set: teams that all need different groups
+            return map;
+        },
+
+        // Same map without the lists that no longer fit: more teams left than groups free for them
+        withoutOversized(siblingMap, slots, teams, placed) {
+            const left = new Set(teams.map(t => this.norm(t)));
+            const open = new Set(slots.map(s => Config.groupPrefix(s)));
+            const mustAll = teams.length <= slots.length;
+            const fits = (siblingMap.cliques || []).filter(set => {
+                const need = [...set].filter(k => left.has(k)).length;
+                const free = [...open].filter(p => !(placed[p] || []).some(t => set.has(this.norm(t)))).length;
+                return !mustAll || need <= free;
+            });
+            const map = new Map();
+            fits.forEach(set => set.forEach(k => {
+                const all = map.get(k) || new Set();
+                set.forEach(x => { if (x !== k) all.add(x); });
+                map.set(k, all);
+            }));
+            map.cliques = fits;
             return map;
         },
 
@@ -255,17 +298,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Can the remaining slots/teams still be completed without breaking a hard rule?
         // Returns true, false, or null when the search was too large to finish.
-        isCompletable(slots, teams, placed, siblingMap, budget = 40000) {
+        isCompletable(slots, teams, placed, siblingMap, budget = 40000, deadline = Infinity) {
             const mustTeams = teams.length <= slots.length;
             const placedCopy = {};
             Object.keys(placed).forEach(k => { placedCopy[k] = placed[k].slice(); });
             let nodes = 0;
+            // Free slots of one group are all alike, so trying one of them is enough
+            // (unless a rule names an exact slot such as "A1")
+            const exactSlots = this.loadSettings().mode === 'lock' && this.loadConstraints().some(c => c.groups.some(g => /\d/.test(g)));
+            const kind = slots.map(s => exactSlots ? s : Config.groupPrefix(s));
             const usedSlots = new Array(slots.length).fill(false);
             const usedTeams = new Array(teams.length).fill(false);
 
             const dfs = (left) => {
                 if (left === 0) return true;
-                if (++nodes > budget) return null;
+                if (++nodes > budget || Date.now() > deadline) return null;
                 // Pick the open item with the fewest options (most constrained first)
                 let best = -1, bestOpts = null;
                 const items = mustTeams ? teams : slots;
@@ -274,7 +321,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (used[i]) continue;
                     const opts = [];
                     if (mustTeams) {
-                        for (let s = 0; s < slots.length; s++) if (!usedSlots[s] && this.canPlace(teams[i], slots[s], placedCopy, siblingMap)) opts.push(s);
+                        const seen = new Set();
+                        for (let s = 0; s < slots.length; s++) {
+                            if (usedSlots[s] || seen.has(kind[s])) continue;
+                            seen.add(kind[s]);
+                            if (this.canPlace(teams[i], slots[s], placedCopy, siblingMap)) opts.push(s);
+                        }
                     } else {
                         for (let t = 0; t < teams.length; t++) if (!usedTeams[t] && this.canPlace(teams[t], slots[i], placedCopy, siblingMap)) opts.push(t);
                     }
@@ -563,7 +615,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             Object.values(this.inputs).forEach(el => {
                 if ((el.tagName === 'INPUT' || el.tagName === 'SELECT') && el.type !== 'button' && el.type !== 'submit') {
-                    const ownHandlers = ['tour-division-select', 'rules-division-select', 'draw-title', 'group-preset-select', 'sort-history', 'sibling-rule-toggle', 'link-team-a', 'link-team-b',
+                    const ownHandlers = ['tour-division-select', 'rules-division-select', 'draw-title', 'group-preset-select', 'sort-history', 'sibling-rule-toggle', 'link-team-a', 'link-team-b', 'apart-name',
                         'constraint-team-select', 'constraint-team-custom', 'constraint-groups-input', 'name-list-1', 'name-list-2'];
                     if (!ownHandlers.includes(el.id) && !el.classList.contains('group-checkbox') && !el.classList.contains('scale-num')) {
                         const handleValueChange = () => {
@@ -1481,7 +1533,7 @@ document.addEventListener('DOMContentLoaded', () => {
             rec.teams = this.listOf('wheel2MasterNames');
             rec.results = StateManager.load('wheelHistory') || [];
             const st = DrawRules.loadSettings();
-            rec.rules = { settings: { mode: st.mode, ignored: st.ignored, links: st.links }, constraints: DrawRules.loadConstraints() };
+            rec.rules = { settings: { mode: st.mode, ignored: st.ignored, links: st.links, apart: st.apart }, constraints: DrawRules.loadConstraints() };
             this.saveDivisions(list);
         },
 
@@ -2128,11 +2180,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 return null;
             };
 
-            // Team order: random. In "first" mode the same-club teams come out first.
-            const mode = DrawRules.loadSettings().mode;
+            // Team order: random. In "first" mode the same-club teams come out first
+            // ("กลุ่มทีมงาน" teams do not: they only have to land in different groups).
+            const drawSettings = DrawRules.loadSettings();
+            const mode = drawSettings.mode;
             let teamOrder = shuffle(names2.map((_, i) => i));
             if (mode === 'first') {
-                const isSib = (i) => siblingMap.has(DrawRules.norm(names2[i]));
+                const clubMap = DrawRules.buildSiblingMap(masterTeams.length ? masterTeams : names2, Object.assign({}, drawSettings, { apart: [] }));
+                const isSib = (i) => clubMap.has(DrawRules.norm(names2[i]));
                 teamOrder = teamOrder.filter(isSib).concat(teamOrder.filter(i => !isSib(i)));
             }
 
@@ -2144,42 +2199,58 @@ document.addEventListener('DOMContentLoaded', () => {
                 timestamp: Date.now()
             });
 
+            // Which rules can still be kept to the end? Normally all of them. If not, let go of the lists
+            // with more teams than groups first, then of all "different group" rules. Locks are always kept.
+            // The time limit keeps the page from freezing when the rules are very tight.
+            const deadline = Date.now() + 1200;
+            let planMap = siblingMap;
+            let relaxed = false;
+            if (DrawRules.isCompletable(names1, names2, placed, siblingMap, 20000, Date.now() + 300) === false) {
+                relaxed = true;
+                planMap = DrawRules.withoutOversized(siblingMap, names1, names2, placed);
+                if (DrawRules.isCompletable(names1, names2, placed, planMap, 20000, Date.now() + 300) === false) planMap = new Map();
+            }
+            const relaxedText = 'เงื่อนไขแยกสายทำได้ไม่ครบทุกทีม ตรวจสอบในแท็บ "ทีมเดียวกัน"';
+
             // Pass 1: hard rules OK, no similar-name warning, and the rest can still be completed
             // Pass 2: hard rules OK and completable (similar-name warning allowed)
+            // Pass 3: only when rules had to be let go: keep the locks, any group for the rest
             let firstHardOk = null;
             let unknownOk = null;
-            for (const pass of [1, 2]) {
+            for (const pass of relaxed ? [1, 2, 3] : [1, 2]) {
                 let checks = 0;
                 for (const ti of teamOrder) {
                     const team = names2[ti];
                     for (const gi of shuffle(names1.map((_, i) => i))) {
                         const slot = names1[gi];
-                        if (!DrawRules.canPlace(team, slot, placed, siblingMap)) continue;
-                        if (!firstHardOk) firstHardOk = [ti, gi];
+                        if (!DrawRules.canPlace(team, slot, placed, pass === 3 ? planMap : siblingMap)) continue;
+                        if (pass < 3 && !firstHardOk) firstHardOk = [ti, gi];
                         if (pass === 1 && checkSimilarity(slot, team)) continue;
-                        if (checks++ > 400) break;
+                        if (checks++ > 400 || Date.now() > deadline) break;
                         const restSlots = names1.filter((_, i) => i !== gi);
                         const restTeams = names2.filter((_, i) => i !== ti);
                         const nextPlaced = Object.assign({}, placed);
                         const p = Config.groupPrefix(slot);
                         nextPlaced[p] = (placed[p] || []).concat([team]);
-                        const ok = DrawRules.isCompletable(restSlots, restTeams, nextPlaced, siblingMap, 20000);
-                        if (ok === true) return result(ti, gi);
+                        const ok = DrawRules.isCompletable(restSlots, restTeams, nextPlaced, planMap, 20000, deadline);
+                        if (ok === true) return result(ti, gi, relaxed ? relaxedText : null);
                         if (ok === null && !unknownOk) unknownOk = [ti, gi];
                     }
                 }
             }
-            if (unknownOk) return result(unknownOk[0], unknownOk[1]);
+            if (unknownOk) return result(unknownOk[0], unknownOk[1], relaxed ? relaxedText : null);
             if (firstHardOk) {
                 return result(firstHardOk[0], firstHardOk[1], 'ทีมที่เหลือจะลงสายไม่ครบตามเงื่อนไข ตรวจสอบเงื่อนไขในแท็บ "ทีมเดียวกัน"');
             }
 
-            // No pair satisfies the rules: draw at random and tell the operator why
+            // No pair satisfies the rules: draw at random (in the locked group if there is one) and tell the operator why
             const ti = Math.floor(getSecureRandom() * names2.length);
-            const gi = Math.floor(getSecureRandom() * names1.length);
+            const allowed = names1.map((_, i) => i).filter(i => Config.isGroupAllowedForTeam(names1[i], names2[ti]));
+            const pool = allowed.length ? allowed : names1.map((_, i) => i);
+            const gi = pool[Math.floor(getSecureRandom() * pool.length)];
             const clash = DrawRules.sameClubIn(names2[ti], names1[gi], placed, siblingMap);
             const why = clash
-                ? `ไม่มีสายว่างให้ทีมนี้ (ทีมเดียวกัน "${clash}" อยู่สาย ${Config.groupPrefix(names1[gi])} แล้ว)`
+                ? `ไม่มีสายว่างให้ทีมนี้ (ต้องอยู่คนละสายกับ "${clash}" ที่อยู่สาย ${Config.groupPrefix(names1[gi])} แล้ว)`
                 : 'ไม่มีสายที่ตรงเงื่อนไขเหลืออยู่';
             return result(ti, gi, why);
         },
@@ -2366,7 +2437,7 @@ document.addEventListener('DOMContentLoaded', () => {
         normRules(r) {
             const st = (r && r.settings) || {};
             return {
-                settings: { mode: DrawRules.modes.includes(st.mode) ? st.mode : 'auto', ignored: Array.isArray(st.ignored) ? st.ignored : [], links: Array.isArray(st.links) ? st.links : [], enabled: st.mode !== 'off' },
+                settings: { mode: DrawRules.modes.includes(st.mode) ? st.mode : 'auto', ignored: Array.isArray(st.ignored) ? st.ignored : [], links: Array.isArray(st.links) ? st.links : [], apart: DrawRules.cleanApart(st.apart), enabled: st.mode !== 'off' },
                 constraints: Array.isArray(r && r.constraints) ? r.constraints : []
             };
         },
@@ -2383,7 +2454,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const list = this.loadDivisions(); const rec = list.find(d => d.id === this.rulesTargetId());
             if (!rec) return;
             const r = this.normRules(rec.rules);
-            r.settings = { mode: st.mode, ignored: st.ignored || [], links: st.links || [] };
+            r.settings = { mode: st.mode, ignored: st.ignored || [], links: st.links || [], apart: st.apart || [] };
             rec.rules = r; this.saveDivisions(list);
         },
         tSaveConstraints(cons) {
@@ -2421,12 +2492,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const stepSame = document.getElementById('step-same');
             const stepLock = document.getElementById('step-lock');
             if (stepSame) stepSame.hidden = mode === 'off';
+            const stepApart = document.getElementById('step-apart');
+            if (stepApart) stepApart.hidden = mode === 'off';
             if (stepLock) stepLock.hidden = mode !== 'lock';
             const lockNo = document.getElementById('step-lock-no');
-            if (lockNo) lockNo.textContent = mode === 'lock' ? '3' : '';
+            if (lockNo) lockNo.textContent = mode === 'lock' ? '4' : '';
 
             // Step 2: same-club groups (auto + manual, shown together)
             const sibMap = DrawRules.buildSiblingMap(teams, Object.assign({}, settings, { mode: 'auto', enabled: true }));
+            const clubMap = DrawRules.buildSiblingMap(teams, Object.assign({}, settings, { mode: 'auto', enabled: true, apart: [] }));
             const chips = (list) => list.map(t => `<span class="team-chip">${Config.esc(t)}</span>`).join('');
             const autoGroups = DrawRules.autoGroups(teams);
             const rows = [];
@@ -2454,7 +2528,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (list) list.innerHTML = rows.length ? rows.join('') :
                 '<p class="empty-note">ยังไม่มีทีมเดียวกัน ถ้าชื่อลงท้ายด้วย A/B หรือ 1/2 ระบบจะเจอเอง หรือจับคู่เองด้านล่าง</p>';
             const count = document.getElementById('club-count');
-            if (count) count.textContent = sibMap.size ? `${sibMap.size} ทีม` : '';
+            if (count) count.textContent = clubMap.size ? `${clubMap.size} ทีม` : '';
 
             ['link-team-a', 'link-team-b'].forEach(id => {
                 const sel = document.getElementById(id);
@@ -2464,7 +2538,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (teams.includes(keep)) sel.value = keep;
             });
 
-            // Step 3: lock team -> group
+            // Step 3: teams of one crew, each in a different group
+            this.renderApart(teams, groups);
+
+            // Step 4: lock team -> group
             this.renderLockTable(teams, groups, sibMap);
 
             // One-line summary, also shown in the draw bar
@@ -2497,13 +2574,134 @@ document.addEventListener('DOMContentLoaded', () => {
         },
 
         rulesSummaryText(settings, constraints, teams) {
-            const sib = DrawRules.buildSiblingMap(teams, settings).size;
+            const sib = DrawRules.buildSiblingMap(teams, Object.assign({}, settings, { apart: [] })).size;
             const locks = constraints.length;
             if (settings.mode === 'off') return 'วิธีสุ่ม: สุ่มอิสระ (ไม่กันทีมเดียวกัน)';
-            const sibText = sib ? `กันทีมเดียวกัน ${sib} ทีม` : 'ยังไม่มีทีมเดียวกัน';
+            const apart = (settings.apart || []).length;
+            const sibText = (sib ? `กันทีมเดียวกัน ${sib} ทีม` : 'ยังไม่มีทีมเดียวกัน') + (apart ? ` · แยกทีมงาน ${apart} กลุ่ม` : '');
             if (settings.mode === 'first') return `วิธีสุ่ม: จับทีมเดียวกันก่อน · ${sibText}`;
             if (settings.mode === 'lock') return `วิธีสุ่ม: วางสายเอง · ล็อกไว้ ${locks} ทีม · ${sibText}`;
             return `วิธีสุ่ม: สุ่มปกติ · ${sibText}`;
+        },
+
+        // The crew being typed in: index -1 = a new one
+        newApartDraft() { return { division: this.rulesTargetId(), index: -1, name: '', picked: new Set() }; },
+
+        renderApart(teams, groups) {
+            const list = document.getElementById('apart-list');
+            const pick = document.getElementById('apart-pick');
+            const nameInput = document.getElementById('apart-name');
+            if (!list || !pick || !nameInput) return;
+            const apart = this.tSettings().apart || [];
+            const groupCount = Object.keys(groups).length;
+            if (!this.apartDraft || this.apartDraft.division !== this.rulesTargetId() || this.apartDraft.index >= apart.length) {
+                this.apartDraft = this.newApartDraft();
+                nameInput.value = '';
+            }
+            const known = new Set(teams.map(t => DrawRules.norm(t)));
+            const warn = (text) => `<div class="similar-warning"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span class="warn-text">${Config.esc(text)}</span></div>`;
+
+            list.innerHTML = apart.length ? apart.map((g, i) => {
+                const here = g.teams.filter(t => known.has(DrawRules.norm(t)));
+                const missing = g.teams.length - here.length;
+                return `<div class="club-box">
+                    <div class="apart-body">
+                        <strong>${Config.esc(g.name)}</strong>
+                        <div class="club-teams">${here.map(t => `<span class="team-chip">${Config.esc(t)}</span>`).join('')}</div>
+                        ${missing ? `<span class="club-tag">อีก ${missing} ทีมไม่พบในรายชื่อตอนนี้</span>` : ''}
+                        ${groupCount && here.length > groupCount ? warn(`มี ${here.length} ทีม แต่มีแค่ ${groupCount} สาย บางทีมจะต้องอยู่สายเดียวกัน`) : ''}
+                    </div>
+                    <div class="club-meta">
+                        <button type="button" class="btn btn-sm btn-ghost" data-apart-edit="${i}" aria-label="แก้ไขกลุ่ม ${Config.esc(g.name)}">แก้ไข</button>
+                        <button type="button" class="btn btn-sm btn-danger-ghost" data-apart-remove="${i}" aria-label="ลบกลุ่ม ${Config.esc(g.name)}">ลบ</button>
+                    </div>
+                </div>`;
+            }).join('') : '<p class="empty-note">ยังไม่มีกลุ่มทีมงาน</p>';
+
+            const picked = this.apartDraft.picked;
+            pick.innerHTML = teams.length ? teams.map((t, i) => {
+                const others = apart.filter((g, gi) => gi !== this.apartDraft.index && g.teams.some(x => DrawRules.norm(x) === DrawRules.norm(t))).map(g => g.name);
+                return `<label class="apart-item"><input type="checkbox" data-apart-team="${i}" ${picked.has(DrawRules.norm(t)) ? 'checked' : ''}>
+                    <span>${Config.esc(t)}${others.length ? ` <span class="mini-tag">${Config.esc(others.join(', '))}</span>` : ''}</span></label>`;
+            }).join('') : '<p class="empty-note">ใส่รายชื่อทีมในแท็บรายชื่อก่อน</p>';
+
+            const count = document.getElementById('apart-count');
+            if (count) count.textContent = apart.length ? `${apart.length} กลุ่ม` : '';
+            this.updateApartBuilder();
+        },
+
+        updateApartBuilder() {
+            const d = this.apartDraft;
+            if (!d) return;
+            const { teams, groups } = this.rulesData();
+            const n = teams.filter(t => d.picked.has(DrawRules.norm(t))).length;
+            const g = Object.keys(groups).length;
+            const note = document.getElementById('apart-note');
+            if (note) {
+                note.textContent = `เลือกแล้ว ${n} ทีม` + (g ? ` · มี ${g} สาย` : '') + (g && n > g ? ' · เลือกเกินจำนวนสาย แยกไม่ได้ครบทุกทีม' : '');
+                note.classList.toggle('is-over', !!g && n > g);
+            }
+            const save = document.querySelector('#apart-save-btn span');
+            if (save) save.textContent = d.index >= 0 ? 'บันทึกกลุ่ม' : 'เพิ่มกลุ่ม';
+            const cancel = document.getElementById('apart-cancel-btn');
+            if (cancel) cancel.hidden = d.index < 0;
+        },
+
+        bindApartUI() {
+            const list = document.getElementById('apart-list');
+            const pick = document.getElementById('apart-pick');
+            const nameInput = document.getElementById('apart-name');
+            if (!list || !pick || !nameInput) return;
+            const reset = () => { this.apartDraft = this.newApartDraft(); nameInput.value = ''; };
+
+            pick.addEventListener('change', (e) => {
+                const box = e.target.closest('[data-apart-team]');
+                if (!box) return;
+                const key = DrawRules.norm(this.rulesData().teams[parseInt(box.dataset.apartTeam, 10)]);
+                if (box.checked) this.apartDraft.picked.add(key); else this.apartDraft.picked.delete(key);
+                this.updateApartBuilder();
+            });
+
+            document.getElementById('apart-save-btn').addEventListener('click', () => {
+                const s = this.tSettings();
+                const d = this.apartDraft;
+                const teams = this.rulesData().teams.filter(t => d.picked.has(DrawRules.norm(t)));
+                if (teams.length < 2) { this.toast('เลือกอย่างน้อย 2 ทีม', 'warn'); return; }
+                const old = d.index >= 0 ? s.apart[d.index] : null;
+                const names = s.apart.map(g => g.name);
+                let no = 1;
+                while (names.includes(`ทีมงาน ${no}`)) no++;
+                const name = nameInput.value.trim() || (old && old.name) || `ทีมงาน ${no}`;
+                if (old) s.apart[d.index] = { name, teams }; else s.apart.push({ name, teams });
+                this.tSaveSettings(s);
+                reset();
+                this.populateSiblingUI();
+                this.toast(`บันทึกแล้ว: ${name} ${teams.length} ทีม จะอยู่คนละสาย`, 'ok');
+            });
+
+            document.getElementById('apart-cancel-btn').addEventListener('click', () => { reset(); this.populateSiblingUI(); });
+
+            list.addEventListener('click', (e) => {
+                const edit = e.target.closest('[data-apart-edit]');
+                const del = e.target.closest('[data-apart-remove]');
+                if (!edit && !del) return;
+                const s = this.tSettings();
+                if (edit) {
+                    const index = parseInt(edit.dataset.apartEdit, 10);
+                    const g = s.apart[index];
+                    this.apartDraft = { division: this.rulesTargetId(), index, name: g.name, picked: new Set(g.teams.map(t => DrawRules.norm(t))) };
+                    nameInput.value = g.name;
+                    this.populateSiblingUI();
+                    nameInput.focus();
+                    return;
+                }
+                const index = parseInt(del.dataset.apartRemove, 10);
+                if (!confirm(`ลบกลุ่ม "${s.apart[index].name}"?`)) return;
+                s.apart.splice(index, 1);
+                this.tSaveSettings(s);
+                reset();
+                this.populateSiblingUI();
+            });
         },
 
         renderLockTable(teams, groups, sibMap) {
@@ -2527,7 +2725,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     .concat(groupKeys.map(g => `<option value="${Config.esc(g)}" ${value === g ? 'selected' : ''}>ล็อกสาย ${Config.esc(g)}</option>`));
                 if (value === 'multi') opts.push(`<option value="multi" selected>สาย ${Config.esc(c.groups.join(', '))} (ตั้งไว้เดิม)</option>`);
                 if (value && value !== 'multi' && !groupKeys.includes(value)) opts.push(`<option value="${Config.esc(value)}" selected>สาย ${Config.esc(value)} (ไม่มีในรายชื่อ)</option>`);
-                const sib = sibMap.has(DrawRules.norm(team)) ? '<span class="mini-tag">มีทีมเดียวกัน</span>' : '';
+                const sib = sibMap.has(DrawRules.norm(team)) ? '<span class="mini-tag">ต้องแยกสาย</span>' : '';
                 return `<tr class="${value ? 'is-locked' : ''}">
                     <td class="cell-strong">${Config.esc(team)} ${sib}</td>
                     <td><label class="sr-only" for="lock-sel-${i}">สายของ ${Config.esc(team)}</label>
@@ -2554,7 +2752,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const list = perGroup[g];
                     for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
                         const s = sibMap.get(DrawRules.norm(list[a]));
-                        if (s && s.has(DrawRules.norm(list[b]))) problems.push(`"${list[a]}" กับ "${list[b]}" เป็นทีมเดียวกัน แต่ล็อกไว้สาย ${g} เหมือนกัน`);
+                        if (s && s.has(DrawRules.norm(list[b]))) problems.push(`"${list[a]}" กับ "${list[b]}" ต้องอยู่คนละสาย แต่ล็อกไว้สาย ${g} เหมือนกัน`);
                     }
                 });
                 check.innerHTML = `<div class="lock-counts">${lines.join('')}</div>` + (problems.length
@@ -2623,6 +2821,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 this.populateSiblingUI();
                 this.toast(`บันทึกแล้ว: ${a} กับ ${b} เป็นทีมเดียวกัน`, 'ok');
             });
+
+            this.bindApartUI();
 
             const lockBody = document.getElementById('lock-table-body');
             if (lockBody) lockBody.addEventListener('change', (e) => {
@@ -4569,7 +4769,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     location: cachedLoc.province,
                     gps: cachedLoc.gps,
                     usage_minutes: 1,
-                    version: '2.3.4'
+                    version: '2.3.5'
                 };
 
                 fetch('https://jamornz.com/api/check_auth.php', {
